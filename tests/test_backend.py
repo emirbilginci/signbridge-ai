@@ -126,8 +126,10 @@ def test_tone_priority_and_turkish_lower():
 
 
 def test_whole_sentence_class_uses_its_own_text():
-    # CUMLE_02..09 vocabulary.csv'de; eski CUMLE_01/10 kaldırıldı
-    assert build_sentence(["CUMLE_04"]) == ("Annem içerde.", "acil")
+    # CUMLE_02..08 (PDF güncel hali); CUMLE_09 kaldırıldı
+    assert build_sentence(["CUMLE_04"]) == ("Annem içeride.", "acil")
+    assert build_sentence(["CUMLE_05"]) == ("Şeker hastalığım var.", "normal")
+    assert build_sentence(["CUMLE_07"]) == ("Yumurtaya alerjim var.", "acil")
     assert build_sentence(["CUMLE_08"]) == ("Hamileyim.", "normal")
     assert build_sentence(["MERHABA", "CUMLE_08"])[0] == "Merhaba Hamileyim."
 

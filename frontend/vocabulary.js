@@ -16,10 +16,9 @@
     NEREDE: "Nerede",
     NE: "Ne",
     KIM: "Kim",
-    EVET: "Evet",
-    HAYIR: "Hayır",
     VAR: "Var",
     YOK: "Yok",
+    EVET: "Evet",
     // Fiiller
     ISTEMEK: "İstemek",
     YARDIM: "Yardım",
@@ -38,6 +37,7 @@
     ENKAZ: "Enkaz",
     ELEKTRIK: "Elektrik",
     ICERDE: "İçerde",
+    YANICI: "Yanıcı",
     // Sağlık
     YARALI: "Yaralı",
     AGRI: "Ağrı",
@@ -47,7 +47,7 @@
     ILAC: "İlaç",
     DOKTOR: "Doktor",
     HASTANE: "Hastane",
-    DIYABET: "Diyabet",
+    SEKER: "Şeker",
     INSULIN: "İnsülin",
     ALERJI: "Alerji",
     HAMILE: "Hamile",
@@ -55,9 +55,7 @@
     KOL: "Kol",
     UYUSMAK: "Uyuşmak",
     TIP: "Tip",
-    ELMA: "Elma",
-    ISITME: "İşitme",
-    ENGELLI: "Engelli",
+    YUMURTA: "Yumurta",
     // Ekipler / iletişim
     AMBULANS: "Ambulans",
     POLIS: "Polis",
@@ -87,12 +85,11 @@
     // Cümleler (bütün olarak tanınır)
     CUMLE_02: "Suda elektrik var.",
     CUMLE_03: "Sol kolum uyuşuyor.",
-    CUMLE_04: "Annem içerde.",
-    CUMLE_05: "Tip 1 diyabetim var.",
-    CUMLE_06: "İnsüline ihtiyacım var.",
-    CUMLE_07: "Elmaya alerjim var.",
+    CUMLE_04: "Annem içeride.",
+    CUMLE_05: "Şeker hastalığım var.",
+    CUMLE_06: "İlaca ihtiyacım var.",
+    CUMLE_07: "Yumurtaya alerjim var.",
     CUMLE_08: "Hamileyim.",
-    CUMLE_09: "İşitme engelliyim.",
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = SIGN_VOCABULARY;
