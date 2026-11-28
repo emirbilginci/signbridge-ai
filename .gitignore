@@ -1,0 +1,16 @@
+# Gizli bilgiler
+.env
+
+# Veri: videolar ve türetilmiş dosyalar depoya girmez
+data/
+models/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# İşletim sistemi
+.DS_Store
