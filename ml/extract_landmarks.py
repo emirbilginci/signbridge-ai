@@ -26,6 +26,8 @@ Kaydedilen .npz dosyasının içeriği (T = kare sayısı)
   rh    (T, 21, 3)   sağ el    (bulunamadıysa sıfır)
   face  (T, 478, 3)  yüz       (bulunamadıysa sıfır)
   fps   videonun saniyedeki kare sayısı
+  size  (genişlik, yükseklik) piksel; x ve y 0-1 arası olduğu için en-boy
+        oranını düzeltmekte kullanılır (16:9 video ile 4:3 kamera karışmasın)
 Koordinatlar ham hâlde (0-1 arası, görüntüye göre) saklanır; normalizasyon
 eğitim aşamasında yapılır, böylece sonradan fikir değiştirmek mümkün olur.
 """
@@ -65,8 +67,8 @@ def to_array(landmarks, n: int, dims: int) -> np.ndarray:
     return out
 
 
-def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float]:
-    """Videonun her karesi için noktaları çıkarır. (diziler, fps) döndürür."""
+def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float, tuple[int, int]]:
+    """Videonun her karesi için noktaları çıkarır. (diziler, fps, (genişlik, yükseklik)) döndürür."""
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         raise RuntimeError(f"Video açılamadı: {path}")
@@ -77,12 +79,14 @@ def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float]:
         running_mode=vision.RunningMode.VIDEO,
     )
     pose, lh, rh, face = [], [], [], []
+    size = (0, 0)
     with vision.HolisticLandmarker.create_from_options(options) as holistic:
         i = 0
         while True:
             ok, frame = cap.read()
             if not ok:
                 break
+            size = (frame.shape[1], frame.shape[0])
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
             res = holistic.detect_for_video(image, int(i * 1000 / fps))
@@ -94,7 +98,7 @@ def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float]:
     cap.release()
     if not pose:
         raise RuntimeError(f"Videodan kare okunamadı: {path}")
-    return {"pose": np.stack(pose), "lh": np.stack(lh), "rh": np.stack(rh), "face": np.stack(face)}, fps
+    return {"pose": np.stack(pose), "lh": np.stack(lh), "rh": np.stack(rh), "face": np.stack(face)}, fps, size
 
 
 def active_mask(pose: np.ndarray, rest_level: float) -> np.ndarray:
@@ -161,7 +165,7 @@ def process(path: Path, source: str, args) -> None:
         print(f"  atlandı (zaten işlenmiş): {path.name}")
         return
 
-    data, fps = extract_video(path)
+    data, fps, size = extract_video(path)
     n = len(data["pose"])
     if label == BOS_LABEL:
         segments = fixed_windows(n, fps, 2.0)
@@ -173,12 +177,12 @@ def process(path: Path, source: str, args) -> None:
     for old in out_dir.glob(f"{person}_*.npz"):
         old.unlink()
     for k, (s, e) in enumerate(segments, 1):
-        np.savez_compressed(out_dir / f"{person}_{k:02d}.npz", fps=np.float32(fps), **{name: arr[s:e] for name, arr in data.items()})
+        np.savez_compressed(out_dir / f"{person}_{k:02d}.npz", fps=np.float32(fps), size=np.array(size, dtype=np.int32), **{name: arr[s:e] for name, arr in data.items()})
 
     hand_seen = ((data["lh"].any(axis=(1, 2))) | (data["rh"].any(axis=(1, 2)))).mean()
     lengths = ", ".join(f"{(e - s) / fps:.1f}" for s, e in segments[:8])
     print(
-        f"  {path.name}: {n} kare, {fps:.0f} fps, {n / fps:.0f} sn -> {len(segments)} tekrar"
+        f"  {path.name}: {n} kare, {size[0]}x{size[1]}, {fps:.0f} fps, {n / fps:.0f} sn -> {len(segments)} tekrar"
         f" | el görülen kare oranı %{hand_seen * 100:.0f} | süreler (sn): {lengths}{' ...' if len(segments) > 8 else ''}"
     )
     if not segments:

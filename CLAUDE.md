@@ -24,11 +24,32 @@ TİD işaretlerini kameradan tanıyıp Türkçe cümleye çeviren hackathon prot
 - `data/`, `models/` ve `.env` depoya girmez. API anahtarı koda yazılmaz.
 - Açıklamalar yazılım mühendisliği 3. sınıf düzeyinde, sade olsun.
 
-## Arayüz–backend sözleşmesi (taslak)
-WebSocket `ws://localhost:8000/ws`; tarayıcı JPEG kare yollar (~15 fps).
-- `{"type": "prediction", "gloss": "YARDIM", "confidence": 0.91}`
-- `{"type": "sentence", "id": "...", "glosses": [...], "text": "...", "tone": "acil|soru|normal"}`
-Geri bildirim: `POST /feedback` `{"id": "...", "correct": false, "corrected_text": "..."}`
+## Arayüz–backend sözleşmesi
+Backend `http://localhost:8000`, arayüz `http://localhost:5500` (CORS bu adrese
+ve `http://127.0.0.1:5500` adresine açık). İki taraf da tanımadığı mesaj
+türlerini yok sayar.
+
+WebSocket `ws://localhost:8000/ws`
+- Tarayıcı → sunucu, ikili mesaj: JPEG kare, saniyede ~15, AYNALANMAMIŞ.
+  640x480 ya da kameranın kendi oranı; görüntü esnetilmez. Backend en-boy
+  oranını kareden okur.
+- Tarayıcı → sunucu, metin mesajı: `{"type": "reset"}` — biriken işaret
+  dizisini siler.
+- Sunucu → tarayıcı: `{"type": "prediction", "gloss": "YARDIM", "confidence": 0.91}`
+  Her karede değil, işaret tamamlanınca BİR KEZ gönderilir. Aynı işaret art
+  arda iki kez gelirse kullanıcı iki kez yapmıştır; arayüz tekrarı elemez.
+- Sunucu → tarayıcı: `{"type": "sentence", "id": "...", "glosses": [...],
+  "text": "...", "tone": "acil|soru|normal"}`
+  Eller yaklaşık 2 sn dinlenince gönderilir. Arayüz ekrandaki diziyi `glosses`
+  ile değiştirir; sonraki `prediction` yeni bir dizi başlatır.
+
+HTTP
+- `POST /feedback` gövde `{"id": "...", "correct": true}` ya da
+  `{"id": "...", "correct": false, "corrected_text": "..."}`. `corrected_text`
+  isteğe bağlı; boş metin "yok" sayılır. Yanıt `{"ok": true}`.
+- `GET /vocabulary` → `[{"id": "AGRI", "turkce": "Ağrı", "ton": "normal"}, ...]`
+  Kaynağı `ml/vocabulary.csv`. Arayüz eşlemeyi buradan alır; kendi kopyası
+  yalnızca demo modu içindir.
 
 ## Ortam
 Python 3.11, conda ortamı `signbridge`. MediaPipe 1.2.3: eski `mp.solutions`
