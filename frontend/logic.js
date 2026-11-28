@@ -160,6 +160,26 @@
     return base + ' Konum: ' + link + accuracy;
   }
 
+  // ---------------- Katkı (kayıt) sayfası ----------------
+  // Takma adı sunucunun dosya adında kullandığı biçime çevirir: "Ayşe K." -> "aysek".
+  // backend/recording.py içindeki clean_person ile aynı kural.
+  function cleanPerson(name) {
+    const map = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', Ç: 'c', Ğ: 'g', İ: 'i', Ö: 'o', Ş: 's', Ü: 'u', I: 'i' };
+    return String(name || '')
+      .replace(/[çğıöşüÇĞİÖŞÜI]/g, (c) => map[c])
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 20);
+  }
+
+  // İşaret kimliğinden sekmeyi bulur: cümle, harf ya da kelime.
+  // ACİL işareti SMS'i tetiklediği için cümlelerle birlikte, herkese çektirilir.
+  function signGroup(id) {
+    if (/^CUMLE_/.test(id) || id === EMERGENCY_GLOSS) return 'cumle';
+    if (/^HARF_/.test(id)) return 'harf';
+    return 'kelime';
+  }
+
   // id -> ekranda gösterilecek Türkçe yazım (ISTEMEK -> İstemek).
   // Listede olmayan id gelirse id'nin kendisi gösterilir.
   function displayLabel(gloss, vocabulary) {
@@ -206,6 +226,8 @@
     maskPhone,
     mapsLink,
     buildEmergencyText,
+    cleanPerson,
+    signGroup,
     addGloss,
     sequenceFromSentence,
     vocabularyFromList,

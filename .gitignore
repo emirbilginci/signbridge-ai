@@ -14,3 +14,6 @@ venv/
 
 # İşletim sistemi
 .DS_Store
+
+# Örnek videolar (kişilerin görüntüsü): yalnızca yerelde durur
+frontend/media/

@@ -212,3 +212,20 @@ test('acil SMS metni konumu ve doğruluğunu içerir', () => {
   assert.strictEqual(L.buildEmergencyText(null), 'İşaret diliyle acil yardım çağrısı yapıldı. Konum paylaşılmadı.');
   assert.strictEqual(L.mapsLink({ latitude: 'x' }), null);
 });
+
+test('takma ad sunucunun dosya adı kuralına göre temizlenir', () => {
+  assert.strictEqual(L.cleanPerson('Ayşe K.'), 'aysek');
+  assert.strictEqual(L.cleanPerson('  İrem_Öz 07 '), 'iremoz07');
+  assert.strictEqual(L.cleanPerson('IŞIK'), 'isik');
+  assert.strictEqual(L.cleanPerson('!!!'), '');
+  assert.strictEqual(L.cleanPerson('abcdefghijklmnopqrstuvwxyz').length, 20);
+});
+
+test('işaretler cümle, harf ve kelime sekmelerine ayrılır', () => {
+  assert.strictEqual(L.signGroup('CUMLE_04'), 'cumle');
+  assert.strictEqual(L.signGroup('ACIL'), 'cumle', 'ACİL herkese çektirilir, cümlelerle birlikte durur');
+  assert.strictEqual(L.signGroup('HARF_C_CENGELLI'), 'harf');
+  assert.strictEqual(L.signGroup('MERHABA'), 'kelime');
+  const groups = Object.keys(VOCABULARY).map(L.signGroup);
+  assert.ok(groups.includes('cumle') && groups.includes('harf') && groups.includes('kelime'));
+});

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SIGNBRIDGE AI · Öğren ve katkı ver</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='4' fill='%23d7141a'/%3E%3Cg fill='none' stroke='%23fff' stroke-linecap='round'%3E%3Cpath d='M6 28H34' stroke-width='4'/%3E%3Cpath d='M8 27Q20 5 32 27' stroke-width='3.5'/%3E%3Cpath d='M14 19V27M20 16V27M26 19V27' stroke-width='2.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="wordmark">
+      <svg class="mark" viewBox="0 0 40 40" width="44" height="44" aria-hidden="true">
+        <rect width="40" height="40" rx="4" fill="#fff"/>
+        <g fill="none" stroke="#d7141a" stroke-linecap="round">
+          <path d="M6 28H34" stroke-width="4"/>
+          <path d="M8 27Q20 5 32 27" stroke-width="3.5"/>
+          <path d="M14 19V27M20 16V27M26 19V27" stroke-width="2.5"/>
+        </g>
+      </svg>
+      <div>
+        <h1>SIGNBRIDGE AI</h1>
+        <p class="slogan">İletişimde engel yok, kriz anında kimse yalnız değil.</p>
+      </div>
+    </div>
+    <nav class="nav" aria-label="Sayfalar">
+      <a href="index.html?mode=live">Canlı çeviri</a>
+      <a href="katki.html" aria-current="page">Öğren ve katkı ver</a>
+    </nav>
+  </header>
+
+  <main class="stage">
+    <section class="intro">
+      <h2 class="intro-title">İşareti öğrenin, sistemi siz geliştirin.</h2>
+      <p>Örnek videoyu izleyin, işareti kameraya birkaç kez tekrarlayın. Her tekrar, sistemin o işareti farklı kişilerde tanımasını kolaylaştırır.</p>
+    </section>
+
+    <p id="server-error" class="error-text" role="alert" hidden></p>
+
+    <!-- 1. ADIM: kim katkı veriyor ve neye izin veriyor -->
+    <section class="card step" aria-labelledby="who-title">
+      <h2 id="who-title"><span class="step-no">1</span> Kendinizi tanıtın</h2>
+      <form id="who-form" class="who">
+        <div class="field">
+          <label for="person">Takma ad</label>
+          <input id="person" type="text" autocomplete="off" maxlength="20" placeholder="ör. ayse2">
+          <p class="note">Harf ve rakam. Gerçek adınızı yazmanız gerekmez.</p>
+        </div>
+        <label class="check consent">
+          <input id="consent" type="checkbox">
+          <span>Kayıtlarımın bu projede kullanılmasına izin veriyorum. Görüntüm kaydedilmez; yalnızca el, kol ve omuz noktalarının konumu saklanır.</span>
+        </label>
+        <div class="controls">
+          <button class="btn btn-primary" type="submit">Devam et</button>
+        </div>
+        <p id="who-status" class="note" role="status"></p>
+      </form>
+    </section>
+
+    <!-- 2. ADIM: hangi işaret -->
+    <section id="pick-step" class="card step" aria-labelledby="pick-title" hidden>
+      <div class="card-head">
+        <h2 id="pick-title"><span class="step-no">2</span> Bir işaret seçin</h2>
+        <div class="tabs" role="group" aria-label="İşaret türü">
+          <button class="tab" type="button" data-group="cumle" aria-pressed="true">Cümleler</button>
+          <button class="tab" type="button" data-group="kelime" aria-pressed="false">Kelimeler</button>
+          <button class="tab" type="button" data-group="harf" aria-pressed="false">Harfler</button>
+        </div>
+      </div>
+      <ul id="sign-list" class="sign-grid"></ul>
+      <p id="progress" class="note" role="status"></p>
+    </section>
+
+    <!-- 3. ADIM: izle ve tekrarla -->
+    <section id="practice-step" class="card step" aria-labelledby="practice-title" hidden>
+      <h2 id="practice-title"><span class="step-no">3</span> <span id="practice-name">İzleyin ve tekrarlayın</span></h2>
+
+      <div class="practice">
+        <div class="practice-ref">
+          <h3>Örnek</h3>
+          <div class="video-frame ref-frame">
+            <video id="ref-video" controls loop muted playsinline hidden></video>
+            <p id="ref-missing" class="video-placeholder">Bu işaret için örnek video yok. Ekip üyesi işareti gösterecek.</p>
+          </div>
+        </div>
+
+        <div class="practice-cam console">
+          <h3>Siz</h3>
+          <div class="video-frame" id="video-frame">
+            <video id="video" autoplay playsinline muted aria-label="Canlı kamera görüntüsü"></video>
+            <p id="video-placeholder" class="video-placeholder">Kamera kapalı</p>
+            <p id="rec-badge" class="rec-badge" hidden>● Kayıt</p>
+          </div>
+          <div id="framing-warning" class="framing-warning" hidden role="alert"></div>
+          <p id="camera-error" class="error-text" role="alert" hidden></p>
+        </div>
+
+        <div class="practice-count">
+          <p class="counter" aria-live="polite"><span id="count">0</span><span class="counter-of"> / <span id="target">5</span></span></p>
+          <p class="note">tekrar kaydedildi</p>
+          <p id="rec-note" class="rec-note" role="status">Kamerayı başlatın, sonra kaydı başlatın.</p>
+          <div class="controls">
+            <button id="camera-btn" class="btn" type="button" aria-pressed="false">Kamerayı başlat</button>
+            <button id="rec-btn" class="btn btn-primary" type="button" disabled>Kaydı başlat</button>
+          </div>
+          <div class="controls">
+            <button id="undo-btn" class="btn btn-small" type="button" disabled>Son tekrarı sil</button>
+            <button id="next-btn" class="btn btn-small" type="button">Sonraki işaret</button>
+          </div>
+          <ol class="howto">
+            <li>Ellerinizi aşağıda tutun.</li>
+            <li>İşareti yapın.</li>
+            <li>Ellerinizi yeniden indirin. Her iniş bir tekrar sayılır.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Ekip: kayıtların tanıyıcıya eklenmesi -->
+    <details class="card settings">
+      <summary>Ekip için: kayıtları tanıyıcıya ekle</summary>
+      <p class="note">Kayıtlar, TİD bilen ekip üyesi kontrol ettikten sonra tanıyıcıya eklenir. Bu düğme tanıyıcıyı eldeki tüm kayıtlarla yeniden kurar.</p>
+      <p id="dataset-summary" class="note"></p>
+      <div class="controls">
+        <button id="train-btn" class="btn" type="button">Tanıyıcıyı güncelle</button>
+      </div>
+      <p id="train-status" class="note" role="status"></p>
+    </details>
+
+    <footer class="colophon">
+      <p>Prototip. Kayıtlar yalnızca bu bilgisayarda saklanır.</p>
+      <p>İşaretin doğru yapılıp yapılmadığına sistem değil, TİD bilen ekip üyesi karar verir.</p>
+    </footer>
+  </main>
+
+  <canvas id="capture-canvas" width="640" height="480" hidden></canvas>
+
+  <script src="vocabulary.js"></script>
+  <script src="logic.js"></script>
+  <script src="katki.js"></script>
+</body>
+</html>

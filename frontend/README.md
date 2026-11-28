@@ -39,6 +39,7 @@ Demo modunda geri bildirim sunucuya gönderilmez; ekranda bu açıkça yazar.
 | `logic.js` | DOM'a dokunmayan mantık: mesaj denetimi, ton ayarı, geri bildirim gövdesi |
 | `mock.js` | Sahte sunucu (WebSocket ile aynı arayüz) |
 | `app.js` | Kamera, bağlantı, altyazı, ses, geri bildirim |
+| `katki.html`, `katki.js` | "Öğren ve katkı ver" sayfası: örnek video, kamera, tekrar kaydı |
 | `tests/logic.test.js` | `logic.js` ve `mock.js` testleri |
 
 Adresler ve kare hızı `app.js` başındaki `CONFIG` içinde.
@@ -87,6 +88,20 @@ Sözleşmeye uymayan mesajlar ekrana yansıtılmaz, tarayıcı konsoluna uyarı 
 - Demo modunda ve sahte tahmin modunda SMS gönderilmez.
 - Gönderim sunucudaki `POST /sms` üzerinden yapılır; SMS servisi bilgileri
   sunucunun ortam değişkenlerindedir, arayüzde bulunmaz.
+
+## Öğren ve katkı ver (`katki.html`)
+
+- Gönüllü bir takma ad yazar, izin kutusunu işaretler, bir işaret seçer ve işareti
+  kameraya tekrarlar. Her tekrar sunucunun kayıt moduyla `data/landmarks/` altına yazılır.
+- Görüntü kaydedilmez; yalnızca el, kol ve omuz noktaları saklanır. (Sunucu
+  `SIGNBRIDGE_DEBUG=1` ile açılmışsa son kareyi `data/logs/` altına yazar; gönüllü
+  çekiminde bu mod kapalı olmalıdır.)
+- Örnek videolar `frontend/media/<ISARET_ID>.mp4` adıyla konur (ör. `CUMLE_04.mp4`).
+  Bu klasör depoya girmez; video yoksa sayfa yerine bir açıklama gösterir.
+- Sayfa işaretin doğru yapılıp yapılmadığını ÖLÇMEZ. Yalnızca kadrajı ve ellerin
+  karelerin ne kadarında görüldüğünü bildirir; doğruluğa TİD bilen ekip üyesi karar verir.
+- "Tanıyıcıyı güncelle" sunucudaki `POST /train` adresini çağırır.
+- Bu sayfa gerçek sunucu ister; demo modu yoktur.
 
 ## Testler
 

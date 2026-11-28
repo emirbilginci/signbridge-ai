@@ -373,6 +373,123 @@ textarea { resize: vertical; }
 .btn-onred-solid:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); color: #fff; }
 .emergency .btn:focus-visible { outline-color: var(--ink); }
 
+/* ---------- Sayfa geçişi ---------- */
+.nav { display: flex; gap: 4px; margin-right: auto; margin-left: 12px; }
+.nav a {
+  padding: 8px 14px;
+  border-radius: 4px;
+  color: #fff; text-decoration: none; font-weight: 600;
+}
+.nav a:hover { background: rgba(255, 255, 255, 0.16); }
+.nav a[aria-current="page"] { background: #fff; color: var(--red-deep); }
+.nav a:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* ---------- Öğren ve katkı ver ---------- */
+.intro { max-width: 70ch; }
+.intro-title { font-size: clamp(1.8rem, 3.4vw, 2.6rem); line-height: 1.1; margin-bottom: 8px; }
+.intro p { font-size: 1.1rem; color: var(--ink-soft); }
+
+.step > h2, .step .card-head h2 { display: flex; align-items: center; gap: 12px; font-size: 1.4rem; }
+.step > h2 { margin-bottom: 14px; }
+/* Adımlar gerçekten sırayla yapılır: ad, işaret seçimi, tekrar. */
+.step-no {
+  flex: none;
+  display: grid; place-items: center;
+  width: 34px; height: 34px;
+  border-radius: 50%;
+  background: var(--ink); color: #fff;
+  font-size: 1.1rem;
+}
+
+.who { display: grid; gap: 14px; max-width: 62ch; }
+.field { display: grid; gap: 6px; }
+.field label { font-weight: 700; }
+.field input[type="text"] {
+  font: inherit; color: var(--ink);
+  padding: 10px 12px; min-height: 46px; max-width: 320px;
+  border-radius: 6px; border: 2px solid var(--line); background: var(--surface);
+}
+.check { display: flex; align-items: flex-start; gap: 10px; }
+.check input { flex: none; width: 22px; height: 22px; margin-top: 2px; accent-color: var(--red); }
+
+.tabs { display: flex; gap: 4px; }
+.tab {
+  font: inherit; font-weight: 600;
+  padding: 7px 14px; min-height: 40px;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--surface); color: var(--ink);
+  cursor: pointer;
+}
+.tab[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.tab:focus-visible, .sign-card:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+
+.sign-grid {
+  list-style: none; padding: 0; margin: 0 0 12px;
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.sign-card {
+  width: 100%; min-height: 76px;
+  display: grid; gap: 4px; align-content: center;
+  padding: 10px 14px;
+  text-align: left;
+  font: inherit; color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--line); border-radius: 4px;
+  cursor: pointer;
+}
+.sign-card:hover { border-color: var(--ink); }
+.sign-card[aria-pressed="true"] { border-color: var(--red); background: var(--red-wash); }
+.sign-name { font-family: var(--display); font-weight: 700; font-size: 1.2rem; line-height: 1.15; }
+.sign-count { font-size: 0.88rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.sign-card[data-done="true"] .sign-count { color: var(--green); font-weight: 700; }
+
+.practice {
+  display: grid; gap: 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(220px, 300px);
+  align-items: start;
+}
+.practice h3 { font-size: 0.95rem; font-weight: 600; margin-bottom: 8px; }
+.practice .video-frame { width: 100%; }
+.practice-ref h3 { color: var(--ink-soft); }
+.ref-frame { outline-color: var(--line); background: #0d0f13; }
+.ref-frame video { width: 100%; height: 100%; object-fit: contain; }
+.ref-frame .video-placeholder { padding: 16px; text-align: center; }
+.practice-cam { padding: 12px; }
+.practice-cam h3 { color: #aeb6c2; }
+.video-frame[data-recording="true"] { outline: 4px solid var(--red); }
+.rec-badge {
+  position: absolute; top: 10px; left: 10px;
+  padding: 3px 10px; border-radius: 3px;
+  background: var(--red); color: #fff; font-weight: 700; font-size: 0.9rem;
+}
+
+.counter {
+  font-family: var(--display); font-weight: 700;
+  font-size: clamp(4rem, 9vw, 6.5rem); line-height: 0.95;
+  font-variant-numeric: tabular-nums;
+}
+.counter-of { font-size: 0.4em; color: var(--ink-soft); }
+.rec-note {
+  margin-top: 12px; padding: 10px 12px;
+  border-left: 6px solid var(--ink);
+  background: var(--paper);
+  font-weight: 600;
+}
+.rec-note[data-kind="ok"] { border-left-color: var(--green); }
+.rec-note[data-kind="warn"] { border-left-color: #b26a00; }
+.rec-note[data-kind="bad"] { border-left-color: var(--red); background: var(--red-wash); }
+.howto { margin: 16px 0 0; padding-left: 1.3em; color: var(--ink-soft); font-size: 0.95rem; }
+
+@media (max-width: 1100px) {
+  .practice { grid-template-columns: 1fr 1fr; }
+  .practice-count { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) {
+  .practice { grid-template-columns: 1fr; }
+  .nav { margin-left: 0; width: 100%; }
+}
+
 /* ---------- Dar ekran ---------- */
 @media (max-width: 900px) {
   .masthead { padding: 12px 16px; }
