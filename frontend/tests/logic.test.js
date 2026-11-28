@@ -36,6 +36,20 @@ test('sentence mesajı çözülür, bilinmeyen ton normal olur', () => {
   assert.strictEqual(r2.msg.tone, 'normal');
 });
 
+test('kadraj (status) mesajı çözülür, bilinmeyen değer reddedilir', () => {
+  const close = L.parseMessage('{"type":"status","framing":"too_close"}');
+  assert.deepStrictEqual(close.msg, { type: 'status', framing: 'too_close' });
+  assert.strictEqual(L.parseMessage('{"type":"status","framing":"no_person"}').msg.framing, 'no_person');
+  assert.strictEqual(L.parseMessage('{"type":"status","framing":"ok"}').msg.framing, 'ok');
+  assert.strictEqual(L.parseMessage('{"type":"status","framing":"baska"}').ok, false);
+  assert.strictEqual(L.parseMessage('{"type":"status"}').ok, false);
+});
+
+test('bütün olarak tanınan cümle kimliği ekranda cümle olarak gösterilir', () => {
+  assert.strictEqual(L.displayLabel('CUMLE_08', VOCABULARY), 'Hamileyim.');
+  assert.strictEqual(L.displayLabel('HARF_C_CENGELLI', VOCABULARY), 'Ç');
+});
+
 test('bozuk mesajlar reddedilir', () => {
   assert.strictEqual(L.parseMessage('bu json değil').ok, false);
   assert.strictEqual(L.parseMessage('null').ok, false);
@@ -154,7 +168,12 @@ test('sahte sunucu: kare gelmeden mesaj üretmez, gelince sırayla üretir', asy
   assert.strictEqual(messages.length, 0, 'kamera kapalıyken mesaj gelmemeli');
 
   const feeder = setInterval(() => socket.send(new Uint8Array(1)), 10); // kare = ikili veri
-  await new Promise((r) => setTimeout(r, 600));
+  // Sabit süre beklemek yerine üç cümle gelene kadar bekle (en çok 5 sn):
+  // zamanlayıcılar yavaş bilgisayarda gecikebilir.
+  const sentenceCount = () => messages.filter((m) => m.ok && m.msg.type === 'sentence').length;
+  for (let i = 0; i < 250 && sentenceCount() < 3; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
   clearInterval(feeder);
   socket.close();
 
