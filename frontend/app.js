@@ -14,7 +14,7 @@
     vocabularyUrl: 'http://localhost:8000/vocabulary',
     healthUrl: 'http://localhost:8000/health',
     smsUrl: 'http://localhost:8000/sms',
-    emergencyCountdownS: 5, // ACİL işaretinden sonra SMS'ten önce iptal için tanınan süre
+    emergencyCountdownS: 3, // ACİL işaretinden sonra SMS'ten önce iptal için tanınan süre
     emergencyCooldownMs: 60000, // SMS gittikten sonra bu süre boyunca yenisi gönderilmez
     locationTimeoutMs: 8000,
     fps: 15,

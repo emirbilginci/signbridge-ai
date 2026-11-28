@@ -81,7 +81,7 @@ Sözleşmeye uymayan mesajlar ekrana yansıtılmaz, tarayıcı konsoluna uyarı 
   numarası. Numaralar yalnızca bu tarayıcıda saklanır (localStorage).
 - "Konumumu SMS'e ekle" işaretliyse mesaja harita bağlantısı ve yaklaşık
   doğruluk (± metre) eklenir. Tarayıcı konumu, özellikle bilgisayarda, kaba olabilir.
-- Yanlış tanımaya karşı 5 saniyelik geri sayım gösterilir; "İptal" ile durdurulur.
+- Yanlış tanımaya karşı 3 saniyelik geri sayım gösterilir; "İptal" ile durdurulur.
   SMS gittikten sonra bir dakika boyunca yenisi gönderilmez.
 - **112'ye gerçek SMS gönderilmez.** Ekrandaki "112" satırı simülasyondur.
 - Demo modunda ve sahte tahmin modunda SMS gönderilmez.
