@@ -13,6 +13,7 @@
     feedbackUrl: 'http://localhost:8000/feedback',
     vocabularyUrl: 'http://localhost:8000/vocabulary',
     healthUrl: 'http://localhost:8000/health',
+    smsUrl: 'http://localhost:8000/sms',
     fps: 15,
     width: 640, // kameradan istenen boyut ve gönderilen karenin en büyük genişliği
     height: 480,
@@ -291,6 +292,7 @@
     s.onclose = () => {
       if (state.socket !== s) return;
       state.socket = null;
+      el.framingWarning.hidden = true; // bağlantı yokken kadraj bilgisi de yok
       if (state.cameraOn) {
         setStatus(el.connStatus, 'error', 'Bağlantı koptu, yeniden deneniyor…');
         resetSequence(); // yarım kalan dizi yeni bağlantıya taşınmasın
@@ -323,6 +325,7 @@
       }
     }
     setStatus(el.connStatus, 'off', 'Bağlı değil');
+    el.framingWarning.hidden = true; // kamera kapalıyken eski kadraj uyarısı kalmasın
   }
 
   // ------------------------------------------------------------------
@@ -561,16 +564,32 @@
   async function sendSms() {
     const s = state.sentence;
     if (!s) return;
+    if (MODE === 'mock') {
+      // Demo modundaki cümleler örnek veridir; gerçek bir numaraya SMS olarak gitmemeli.
+      el.smsStatus.textContent = 'Demo modu: SMS gönderilmez.';
+      el.smsStatus.hidden = false;
+      return;
+    }
     el.smsBtn.disabled = true;
     el.smsStatus.textContent = 'Gönderiliyor…';
     el.smsStatus.hidden = false;
     try {
-      const response = await fetch('http://localhost:8000/sms', {
+      const response = await fetch(CONFIG.smsUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: s.text, tone: s.tone }),
       });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
+      if (!response.ok) {
+        // Sunucu nedeni "detail" alanında yazar (ör. SMS servisi yapılandırılmamış).
+        let reason = 'HTTP ' + response.status;
+        try {
+          const problem = await response.json();
+          if (problem && typeof problem.detail === 'string') reason = problem.detail;
+        } catch (e) {
+          /* gövde JSON değilse durum kodu yeter */
+        }
+        throw new Error(reason);
+      }
       const data = await response.json();
       if (data.ok) {
         el.smsStatus.textContent = 'SMS gönderildi: ' + (data.to || '');
