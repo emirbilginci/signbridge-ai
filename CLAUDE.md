@@ -14,6 +14,10 @@ TİD işaretlerini kameradan tanıyıp Türkçe cümleye çeviren hackathon prot
   Yüzden duygu tahmini yapılmaz.
 - Başarı, eğitimde hiç görülmemiş kişinin kayıtlarıyla ölçülür. Sentetik veri
   test setine girmez.
+- Tanıyıcı: en yakın şablon (sinir ağı yok). İşaret başına 5-10 tekrarla
+  çalışması için seçildi. Daha çok kişi ve tekrar gelince yeniden değerlendirilir.
+- Kelime listesi (`ml/vocabulary.csv`) 68 işaret: 50 afet kelimesi, 7
+  selamlaşma, 11 harf (A-İ). Kaydı olanlar: 11 harf ve 9 kelime.
 
 ## Kurallar
 - Büyük değişiklikten, silmeden ve mimari değişiminden önce ne yapılacağını
@@ -40,15 +44,28 @@ WebSocket `ws://localhost:8000/ws`
   arda iki kez gelirse kullanıcı iki kez yapmıştır; arayüz tekrarı elemez.
 - Sunucu → tarayıcı: `{"type": "sentence", "id": "...", "glosses": [...],
   "text": "...", "tone": "acil|soru|normal"}`
-  Eller yaklaşık 2 sn dinlenince gönderilir. Arayüz ekrandaki diziyi `glosses`
+  Eller yaklaşık 1,2 sn dinlenince gönderilir. Arayüz ekrandaki diziyi `glosses`
   ile değiştirir; sonraki `prediction` yeni bir dizi başlatır.
 
-Sahte tahmin modu: model eğitilene kadar `prediction` ve `sentence`
-mesajlarında `"stub": true` bulunur; bu tahminler gerçek tanıma değildir.
+- Sunucu → tarayıcı: `{"type": "status", "framing": "ok|too_close|no_person"}`
+  Kadraj durumu değişince gönderilir. `too_close`: omuzların altında yer yok,
+  eller kadraja girmiyor (kişi fazla yakın ya da kamera yukarı bakıyor).
+  Arayüz bu durumda "Geri çekilin, belinize kadar görünün" gibi bir uyarı gösterir.
+
+Kayıt modu (yalnızca `GET /kayit` sayfası kullanır; ana arayüzü ilgilendirmez):
+tarayıcı `{"type": "record", "label": "MERHABA", "person": "emir"}`,
+`{"type": "record_stop"}`, `{"type": "record_undo", ...}` yollar; sunucu
+`record_state`, `recorded` ve `error` mesajlarıyla yanıtlar. Kayıt açıkken
+tamamlanan işaretler sınıflandırılmaz, `data/landmarks/` altına yazılır.
+`GET /dataset` kayıt sayılarını, `POST /train` güncel ölçüm özetini döndürür.
+
+Sahte tahmin modu: sunucuda `models/sign_templates.npz` yoksa `prediction` ve
+`sentence` mesajlarında `"stub": true` bulunur; bu tahminler gerçek tanıma değildir.
 Arayüz bu durumda ekranda "sahte tahmin modu" uyarısı gösterir.
 
 HTTP
-- `GET /health` → `{"ok": true, "model": "stub", "stub": true}`
+- `GET /health` → `{"ok": true, "model": "knn-20isaret-1kisi", "stub": false}`
+  (şablon dosyası yoksa `"model": "stub", "stub": true`)
 - `POST /feedback` gövde `{"id": "...", "correct": true}` ya da
   `{"id": "...", "correct": false, "corrected_text": "..."}`. `corrected_text`
   isteğe bağlı; boş metin "yok" sayılır. Yanıt `{"ok": true}`.
@@ -60,6 +77,11 @@ HTTP
 - Sunucu: `uvicorn backend.main:app --port 8000` (kök klasörden)
 - Testler: `pytest -q`
 - Landmark çıkarımı: `python ml/extract_landmarks.py`
+- Tanıyıcıyı kurma: `python ml/train.py` → `models/sign_templates.npz`
+- Kayıt sayfası: sunucu açıkken `http://localhost:8000/kayit`
+- Ölçüm: `python ml/evaluate.py`
+- `ml/features.py` hem eğitimde hem canlı tanımada kullanılır; değiştirince
+  `ml/train.py` yeniden çalıştırılmalı, yoksa eski şablonlar yeni özellikle uyuşmaz.
 - `ml/landmarks.py` hem video işleme hem canlı sunucu tarafından kullanılır;
   değiştirince ikisini de dene.
 

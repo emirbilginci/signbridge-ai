@@ -52,6 +52,8 @@ RAW_DIRS = {"takim": ROOT / "data" / "raw" / "takim", "sozluk": ROOT / "data" / 
 OUT_DIR = ROOT / "data" / "landmarks"
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".avi", ".webm", ".mkv"}
 BOS_LABEL = "BOS"  # "işaret yok" sınıfının etiketi
+# Videodaki döndürme bilgisi (derece) -> uygulanacak OpenCV döndürmesi
+ROTATIONS = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
 
 
 def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float, tuple[int, int]]:
@@ -60,6 +62,11 @@ def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float, tuple[int, 
     if not cap.isOpened():
         raise RuntimeError(f"Video açılamadı: {path}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    # Telefonla dik çekilen videolar yan yatık saklanır ve "şu kadar döndür"
+    # bilgisi taşır. Otomatik döndürme her sistemde çalışmadığı için kapatıp
+    # döndürmeyi kendimiz yapıyoruz; yoksa kişi yan yatmış görünür.
+    cap.set(cv2.CAP_PROP_ORIENTATION_AUTO, 0)
+    rotate = ROTATIONS.get(int(cap.get(cv2.CAP_PROP_ORIENTATION_META)) % 360)
 
     frames: list[dict[str, np.ndarray]] = []
     size = (0, 0)
@@ -69,6 +76,8 @@ def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float, tuple[int, 
             ok, frame = cap.read()
             if not ok:
                 break
+            if rotate is not None:
+                frame = cv2.rotate(frame, rotate)
             size = (frame.shape[1], frame.shape[0])
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             frames.append(extractor.process(rgb, int(i * 1000 / fps)))
@@ -103,6 +112,21 @@ def find_segments(active: np.ndarray, fps: float, min_gap: float, min_len: float
     return [(max(0, s - p), min(len(active), e + p)) for s, e in merged if e - s >= min_len * fps]
 
 
+def drop_scale_outliers(segments: list[tuple[int, int]], pose: np.ndarray, tolerance: float = 1.25) -> list[tuple[int, int]]:
+    """Kişinin kameraya belirgin biçimde yaklaştığı ya da uzaklaştığı parçaları atar.
+
+    Kayıt sonunda kişi telefonu durdurmak için kameraya yürür; bu sırada kolu
+    kalktığı için hareket yanlışlıkla "tekrar" sayılır. Böyle parçalarda omuz
+    genişliği diğer tekrarlara göre çok büyür; ölçüt budur.
+    """
+    if len(segments) < 3:
+        return segments
+    width = np.abs(pose[:, 11, 0] - pose[:, 12, 0])
+    medians = np.array([np.median(width[s:e]) for s, e in segments])
+    ref = np.median(medians)
+    return [seg for seg, m in zip(segments, medians) if ref / tolerance <= m <= ref * tolerance]
+
+
 def fixed_windows(n_frames: int, fps: float, seconds: float) -> list[tuple[int, int]]:
     w = max(1, int(seconds * fps))
     return [(s, s + w) for s in range(0, n_frames - w + 1, w)]
@@ -131,8 +155,9 @@ def process(path: Path, source: str, args) -> None:
     if label == BOS_LABEL:
         segments = fixed_windows(n, fps, 2.0)
     else:
-        active = hands_active(data["pose"], args.rest_level)
+        active = hands_active(data["pose"], size[0] / size[1], args.rest_level)
         segments = find_segments(active, fps, args.min_gap, args.min_len, args.pad)
+        segments = drop_scale_outliers(segments, data["pose"])
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob(f"{person}_*.npz"):
@@ -159,7 +184,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Videolardan landmark çıkar ve tekrarlara böl.")
     ap.add_argument("--only", help="Yalnızca adı bu metinle başlayan videolar")
     ap.add_argument("--force", action="store_true", help="Daha önce işlenenleri yeniden işle")
-    ap.add_argument("--rest-level", type=float, default=0.75, help="El bu seviyenin altındaysa dinlenmede sayılır (0=omuz, 1=kalça)")
+    ap.add_argument("--rest-level", type=float, default=1.0, help="Bilek omuzdan bu kadar omuz genişliği aşağıdaysa dinlenmede sayılır")
     ap.add_argument("--min-gap", type=float, default=0.3, help="Bundan kısa duraklamalar tekrarı bölmez (sn)")
     ap.add_argument("--min-len", type=float, default=0.3, help="Bundan kısa hareketler tekrar sayılmaz (sn)")
     ap.add_argument("--pad", type=float, default=0.15, help="Tekrarın başına ve sonuna eklenen pay (sn)")

@@ -15,15 +15,18 @@ Kesintisiz (sürekli) işaretleme bu sürümde ayrıştırılamaz.
 from __future__ import annotations
 
 import uuid
+from collections import deque
 from typing import Callable, Protocol
 
 import cv2
 import numpy as np
 
 from backend.sentence import build_sentence
-from ml.landmarks import hands_active
+from ml.landmarks import framing_state, hands_active, wrist_level
 
 SIGN_END, SIGN_DISCARD, SENTENCE_END = "sign_end", "sign_discard", "sentence_end"
+PAD = 0.15  # işaretin başına ve sonuna eklenen pay (sn); ml/extract_landmarks.py --pad ile aynı olmalı
+IDLE_GLOSS = "BOS"  # "işaret yok" sınıfı; arayüze gönderilmez
 
 
 class SignSegmenter:
@@ -32,33 +35,44 @@ class SignSegmenter:
     min_len      : bundan kısa hareketler işaret sayılmaz (sn)
     min_gap      : eller bu kadar süre aşağıda kalırsa işaret bitmiş sayılır (sn)
     sentence_gap : son işaretten sonra bu kadar beklenirse cümle bitmiş sayılır (sn)
+    max_len      : eller bundan uzun süre yukarıda kalırsa bu bir işaret değildir
+                   (kişi elini çenesine dayamış, masaya koymuş olabilir); hareket
+                   atılır ve eller inene kadar yeni işaret başlatılmaz (sn)
     """
 
-    def __init__(self, min_len: float = 0.3, min_gap: float = 0.3, sentence_gap: float = 2.0) -> None:
-        self.min_len, self.min_gap, self.sentence_gap = min_len, min_gap, sentence_gap
+    def __init__(self, min_len: float = 0.3, min_gap: float = 0.3, sentence_gap: float = 1.2, max_len: float = 5.0) -> None:
+        self.min_len, self.min_gap, self.sentence_gap, self.max_len = min_len, min_gap, sentence_gap, max_len
         self.reset()
 
     def reset(self) -> None:
         self.in_sign = False
+        self._blocked = False  # çok uzun süren hareketten sonra, eller inene kadar bekle
         self._sign_start = 0.0
-        self._last_active = 0.0
+        self.last_active = 0.0
         self._last_sign_end: float | None = None  # cümlede bekleyen işaret varsa dolu
 
     def update(self, active: bool, t: float) -> list[str]:
         """Bir karenin bilgisini işler; oluşan olayların listesini döndürür."""
         events: list[str] = []
         if active:
+            if self._blocked:
+                return events
             if not self.in_sign:
                 self.in_sign = True
                 self._sign_start = t
-            self._last_active = t
+            self.last_active = t
+            if t - self._sign_start > self.max_len:
+                self.in_sign = False
+                self._blocked = True
+                events.append(SIGN_DISCARD)
             return events
+        self._blocked = False
 
-        if self.in_sign and t - self._last_active >= self.min_gap:
+        if self.in_sign and t - self.last_active >= self.min_gap:
             self.in_sign = False
-            if self._last_active - self._sign_start >= self.min_len:
+            if self.last_active - self._sign_start >= self.min_len:
                 events.append(SIGN_END)
-                self._last_sign_end = self._last_active
+                self._last_sign_end = self.last_active
             else:
                 events.append(SIGN_DISCARD)
         if not self.in_sign and self._last_sign_end is not None and t - self._last_sign_end >= self.sentence_gap:
@@ -115,14 +129,24 @@ class Recognizer:
         extractor,
         classifier: Classifier,
         on_sentence: Callable[[dict], None] | None = None,
-        min_confidence: float = 0.6,
+        min_confidence: float = 0.5,
+        debug: Callable[[str], None] | None = None,
     ) -> None:
         self.extractor = extractor
         self.classifier = classifier
         self.on_sentence = on_sentence
         self.min_confidence = min_confidence
+        self.debug = debug  # verilirse teşhis satırları buraya yazılır
+        # Kayıt modu: doluysa tamamlanan işaret sınıflandırılmaz, bu işleve verilir.
+        # İmza: on_segment(segment, size, fps) -> arayüze gidecek mesaj (ya da None)
+        self.on_segment: Callable[[dict, tuple[int, int], float], dict | None] | None = None
+        self._frame_no = 0
+        self._framing: str | None = None       # arayüze en son bildirilen kadraj durumu
+        self._framing_votes: deque[str] = deque(maxlen=10)
         self.segmenter = SignSegmenter()
-        self._buffer: list[dict[str, np.ndarray]] = []
+        # (zaman, kare) çiftleri. _pre: işaret başlamadan hemen önceki kareler.
+        self._buffer: list[tuple[float, dict[str, np.ndarray]]] = []
+        self._pre: deque[tuple[float, dict[str, np.ndarray]]] = deque()
         self._glosses: list[str] = []
         self._confidences: list[float] = []
         self._last_ts_ms = -1
@@ -130,6 +154,7 @@ class Recognizer:
     def reset(self) -> None:
         self.segmenter.reset()
         self._buffer, self._glosses, self._confidences = [], [], []
+        self._pre.clear()
         self.classifier.sentence_done()
 
     def close(self) -> None:
@@ -145,20 +170,60 @@ class Recognizer:
         self._last_ts_ms = ts_ms
         frame = self.extractor.process(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), ts_ms)
 
-        active = bool(hands_active(frame["pose"][None])[0])
+        active = bool(hands_active(frame["pose"][None], size[0] / size[1])[0])
+        self._frame_no += 1
+        messages: list[dict] = []
+        # Kadraj durumu: son 10 karenin hepsi aynı şeyi söylüyorsa ve bu, en son
+        # bildirilenden farklıysa arayüze haber ver (titreşen uyarı olmasın).
+        self._framing_votes.append(framing_state(frame["pose"], size[0] / size[1]))
+        if len(self._framing_votes) == self._framing_votes.maxlen and len(set(self._framing_votes)) == 1:
+            if self._framing_votes[0] != self._framing:
+                self._framing = self._framing_votes[0]
+                messages.append({"type": "status", "framing": self._framing})
+                if self.debug:
+                    self.debug(f"kadraj: {self._framing}")
+        if self.debug and self._frame_no % 15 == 1:  # yaklaşık saniyede bir
+            level = float(wrist_level(frame["pose"][None], size[0] / size[1])[0])
+            hands = int(frame["lh"].any()) + int(frame["rh"].any())
+            self.debug(
+                f"kare {self._frame_no} {size[0]}x{size[1]} | poz {'var' if frame['pose'].any() else 'YOK'}"
+                f" | bilek seviyesi {level:.2f} (1.0 altı = el yukarıda) | görülen el {hands}"
+                f" | aktif {active} | işarette {self.segmenter.in_sign}"
+            )
+        was_in_sign = self.segmenter.in_sign
         events = self.segmenter.update(active, t)
         if self.segmenter.in_sign:
-            self._buffer.append(frame)
+            if not was_in_sign:  # işaret şimdi başladı: önceki PAD saniyeyi de al
+                self._buffer = [item for item in self._pre if t - item[0] <= PAD]
+            self._buffer.append((t, frame))
+        self._pre.append((t, frame))
+        while self._pre and t - self._pre[0][0] > PAD:
+            self._pre.popleft()
 
-        messages: list[dict] = []
         for event in events:
             if event == SIGN_DISCARD:
                 self._buffer = []
+                if self.debug:
+                    self.debug("çok kısa ya da çok uzun hareket, işaret sayılmadı")
             elif event == SIGN_END:
-                segment = {k: np.stack([f[k] for f in self._buffer]) for k in ("pose", "lh", "rh", "face")}
+                # Eğitim verisiyle aynı kesim: son aktif kareden PAD saniye sonrasına kadar.
+                end = self.segmenter.last_active + PAD
+                times = [ft for ft, _ in self._buffer if ft <= end]
+                kept = [f for ft, f in self._buffer if ft <= end]
                 self._buffer = []
+                if self.on_segment is not None:  # kayıt modu
+                    full = {k: np.stack([f[k] for f in kept]) for k in ("pose", "lh", "rh", "face")}
+                    fps = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 and times[-1] > times[0] else 15.0
+                    reply = self.on_segment(full, size, fps)
+                    if reply:
+                        messages.append(reply)
+                    continue
+                segment = {k: np.stack([f[k] for f in kept]) for k in ("pose", "lh", "rh")}
                 gloss, confidence = self.classifier.classify(segment, size)
-                if confidence >= self.min_confidence:
+                if self.debug:
+                    shown = gloss != IDLE_GLOSS and confidence >= self.min_confidence
+                    self.debug(f"işaret bitti: {len(kept)} kare -> {gloss} güven {confidence:.2f} -> {'GÖSTERİLDİ' if shown else 'gösterilmedi'}{self._debug_ranking(segment, size)}")
+                if gloss != IDLE_GLOSS and confidence >= self.min_confidence:
                     self._glosses.append(gloss)
                     self._confidences.append(confidence)
                     messages.append(self._tag({"type": "prediction", "gloss": gloss, "confidence": round(confidence, 3)}))
@@ -178,6 +243,16 @@ class Recognizer:
                 self._glosses, self._confidences = [], []
                 self.classifier.sentence_done()
         return messages
+
+    def _debug_ranking(self, segment, size) -> str:
+        """En yakın üç işaret ve uzaklıkları (yalnızca gerçek sınıflandırıcıda)."""
+        if not hasattr(self.classifier, "class_distances"):
+            return ""
+        from ml.features import segment_features
+
+        dist = self.classifier.class_distances(segment_features(segment, size).ravel())
+        top = sorted(dist.items(), key=lambda kv: kv[1])[:3]
+        return " | en yakınlar: " + ", ".join(f"{g} {d:.1f}" for g, d in top) + f" (ret eşiği {self.classifier.reject_distance:.1f})"
 
     def _tag(self, message: dict) -> dict:
         if self.classifier.is_stub:

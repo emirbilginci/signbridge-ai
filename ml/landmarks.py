@@ -20,7 +20,7 @@ MODEL_PATH = ROOT / "models" / "holistic_landmarker.task"
 N_POSE, N_HAND, N_FACE = 33, 21, 478
 
 # Poz noktalarının MediaPipe'taki sıra numaraları
-L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP = 11, 12, 15, 16, 23, 24
+L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST = 11, 12, 15, 16
 
 
 def to_array(landmarks, n: int, dims: int) -> np.ndarray:
@@ -75,20 +75,54 @@ class HolisticExtractor:
         self.close()
 
 
-def hands_active(pose: np.ndarray, rest_level: float = 0.75) -> np.ndarray:
+def hands_active(pose: np.ndarray, aspect: float, rest_level: float = 1.0) -> np.ndarray:
     """Her kare için: ellerden en az biri yukarıda mı (işaret yapılıyor mu)?
 
-    pose: (T, 33, 4). Omuz-kalça arası "gövde boyu" kabul edilir. Bilek,
-    omuzdan aşağı doğru gövde boyunun rest_level katından daha aşağıdaysa el
-    "dinlenmede" sayılır. Kalça kadrajda değilse gövde boyu omuz
-    genişliğinden tahmin edilir.
+    pose   : (T, 33, 4)
+    aspect : görüntünün genişlik / yükseklik oranı (dik video için 1'den küçük)
+
+    Ölçü birimi omuz genişliğidir, çünkü omuzlar her kadrajda görünür; kalçalar
+    çoğu zaman kadraj dışında kalır. Bilek omuz hizasından rest_level omuz
+    genişliğinden daha aşağıdaysa el "dinlenmede" sayılır.
+    Takım videolarında ölçülen değerler: eller yanda aşağıdayken yaklaşık
+    1,2-1,5; işaret yapılırken 0,8 ve altı.
+
+    x ve y 0-1 arasında ama farklı uzunlukları ölçer (x genişliğe, y yüksekliğe
+    göre), bu yüzden omuz genişliği aspect ile y birimine çevrilir.
     """
     shoulder_y = (pose[:, L_SHOULDER, 1] + pose[:, R_SHOULDER, 1]) / 2
-    shoulder_w = np.abs(pose[:, L_SHOULDER, 0] - pose[:, R_SHOULDER, 0])
-    hip_y = (pose[:, L_HIP, 1] + pose[:, R_HIP, 1]) / 2
-    hip_vis = np.minimum(pose[:, L_HIP, 3], pose[:, R_HIP, 3])
-    torso = np.where(hip_vis > 0.5, hip_y - shoulder_y, 1.5 * shoulder_w)
-    threshold_y = shoulder_y + rest_level * torso  # y aşağı doğru büyür
-    has_pose = pose[:, L_SHOULDER, 3] > 0
+    shoulder_w = np.abs(pose[:, L_SHOULDER, 0] - pose[:, R_SHOULDER, 0]) * aspect
+    threshold_y = shoulder_y + rest_level * shoulder_w  # y aşağı doğru büyür
+    has_pose = (pose[:, L_SHOULDER, 3] > 0) & (shoulder_w > 0)
     up = (pose[:, L_WRIST, 1] < threshold_y) | (pose[:, R_WRIST, 1] < threshold_y)
     return up & has_pose
+
+
+def wrist_level(pose: np.ndarray, aspect: float) -> np.ndarray:
+    """Teşhis için: en yukarıdaki bileğin omuzdan kaç omuz genişliği aşağıda olduğu.
+
+    hands_active bu değeri rest_level ile karşılaştırır. Poz bulunamadıysa nan.
+    """
+    shoulder_y = (pose[:, L_SHOULDER, 1] + pose[:, R_SHOULDER, 1]) / 2
+    shoulder_w = np.abs(pose[:, L_SHOULDER, 0] - pose[:, R_SHOULDER, 0]) * aspect
+    wrist_y = np.minimum(pose[:, L_WRIST, 1], pose[:, R_WRIST, 1])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        level = (wrist_y - shoulder_y) / shoulder_w
+    return np.where(shoulder_w > 0, level, np.nan)
+
+
+def framing_state(pose: np.ndarray, aspect: float, min_room: float = 1.0) -> str:
+    """Tek karenin (33, 4) pozuna göre kadraj durumu: "ok", "too_close" ya da "no_person".
+
+    İşaretlerin yapıldığı alan omuzların altındadır. Omuz çizgisinin altında,
+    görüntünün içinde en az min_room omuz genişliği kadar yer yoksa eller
+    kadraja girmez ve "el aşağıda / yukarıda" ayrımı yapılamaz. Kişi kameraya
+    fazla yakın oturduğunda ya da kamera yukarı baktığında olan budur.
+    """
+    if pose[L_SHOULDER, 3] <= 0 or pose[R_SHOULDER, 3] <= 0:
+        return "no_person"
+    shoulder_y = (pose[L_SHOULDER, 1] + pose[R_SHOULDER, 1]) / 2
+    shoulder_w = abs(pose[L_SHOULDER, 0] - pose[R_SHOULDER, 0]) * aspect
+    if shoulder_w <= 0:
+        return "no_person"
+    return "ok" if (1.0 - shoulder_y) / shoulder_w >= min_room else "too_close"

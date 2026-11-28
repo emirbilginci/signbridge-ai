@@ -8,21 +8,29 @@ Uç noktalar (ayrıntı: CLAUDE.md, "Arayüz–backend sözleşmesi"):
     POST /feedback     Doğru/Yanlış geri bildirimi
     GET  /vocabulary   kelime listesi (id, Türkçe yazım, ton)
     GET  /health       sunucu ayakta mı, hangi sınıflandırıcı çalışıyor
+    GET  /kayit        kayıt sayfası (web kamerasından eğitim verisi toplama)
+    GET  /dataset      hangi işaretten kimin kaç tekrarı var
+    POST /train        tanıyıcıyı güncel kayıtlarla yeniden kurar
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from collections import OrderedDict
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from backend import recording
+from backend.classifier import TEMPLATES_PATH, KNNClassifier
 from backend.recognizer import Classifier, Recognizer, StubClassifier
 from backend.sentence import load_vocabulary
 from ml.landmarks import HolisticExtractor
@@ -30,6 +38,9 @@ from ml.landmarks import HolisticExtractor
 ROOT = Path(__file__).resolve().parent.parent
 LOG_DIR = ROOT / "data" / "logs"  # data/ depoya girmez; kayıtlar yalnızca bu bilgisayarda kalır
 MAX_SENTENCES = 500  # geri bildirim için bellekte tutulan son cümle sayısı
+# SIGNBRIDGE_DEBUG=1 ile başlatılırsa sunucu teşhis satırları yazar ve gelen son
+# kareyi data/logs/son_kare.jpg dosyasına (üzerine yazarak) kaydeder.
+DEBUG = os.environ.get("SIGNBRIDGE_DEBUG") == "1"
 DROP_STALE_FRAMES = True  # kuyrukta kare birikirse yalnızca sonuncuyu işle (testlerde kapatılır)
 
 app = FastAPI(title="SIGNBRIDGE AI")
@@ -44,9 +55,18 @@ app.add_middleware(
 SENTENCES: OrderedDict[str, dict] = OrderedDict()
 
 
+@lru_cache
+def load_real_classifier() -> KNNClassifier | None:
+    """models/sign_templates.npz varsa gerçek tanıyıcıyı yükler (bir kez)."""
+    return KNNClassifier.load() if TEMPLATES_PATH.exists() else None
+
+
 def make_classifier() -> Classifier:
-    """Eğitilmiş model hazır olunca burada yüklenecek. Şimdilik sahte sınıflandırıcı."""
-    return StubClassifier()
+    """Şablon dosyası varsa gerçek tanıyıcı, yoksa sahte tahmin modu.
+
+    Şablon dosyası `python ml/train.py` ile üretilir ve depoya girmez.
+    """
+    return load_real_classifier() or StubClassifier()
 
 
 def now() -> float:
@@ -76,6 +96,28 @@ def vocabulary() -> list[dict]:
     return load_vocabulary()
 
 
+@app.get("/kayit")
+def record_page() -> FileResponse:
+    return FileResponse(Path(__file__).resolve().parent / "static" / "kayit.html", media_type="text/html")
+
+
+@app.get("/dataset")
+def dataset() -> dict:
+    return recording.dataset_counts()
+
+
+@app.post("/train")
+def retrain() -> dict:
+    """Şablon dosyasını güncel kayıtlarla yeniden üretir. Yeni bağlantılar yeni tanıyıcıyı kullanır."""
+    from ml.train import train
+
+    if not any(recording.LANDMARK_DIR.glob("*/*.npz")):
+        raise HTTPException(status_code=400, detail="Hiç kayıt yok.")
+    summary = train()
+    load_real_classifier.cache_clear()
+    return summary
+
+
 class Feedback(BaseModel):
     id: str
     correct: bool
@@ -99,10 +141,41 @@ def feedback(body: Feedback) -> dict:
     return {"ok": True}
 
 
+def handle_record_control(recognizer: Recognizer, data: dict) -> dict:
+    """Kayıt sayfasından gelen record / record_stop / record_undo mesajlarını işler."""
+    kind = data["type"]
+    if kind == "record_stop":
+        recognizer.on_segment = None
+        recognizer.reset()
+        return {"type": "record_state", "recording": False}
+
+    label = str(data.get("label", ""))
+    person = recording.clean_person(str(data.get("person", "")))
+    if label not in recording.valid_labels():
+        return {"type": "error", "message": f"Bilinmeyen işaret: {label}"}
+    if not person:
+        return {"type": "error", "message": "Kişi adı gerekli (harf ve rakam)."}
+
+    if kind == "record_undo":
+        return {"type": "recorded", "label": label, "person": person, "count": recording.delete_last(label, person), "undone": True}
+
+    def on_segment(segment, size, fps) -> dict:
+        hands = float((segment["lh"].any(axis=(1, 2)) | segment["rh"].any(axis=(1, 2))).mean())
+        n = recording.save_segment(label, person, segment, size, fps)
+        return {"type": "recorded", "label": label, "person": person, "count": n,
+                "seconds": round(len(segment["pose"]) / fps, 1), "hands": round(hands, 2)}
+
+    recognizer.reset()
+    recognizer.on_segment = on_segment
+    return {"type": "record_state", "recording": True, "label": label, "person": person, "count": recording.count(label, person)}
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     await ws.accept()
-    recognizer = Recognizer(make_extractor(), make_classifier(), on_sentence=remember_sentence)
+    debug = (lambda line: print("[teşhis]", line, flush=True)) if DEBUG else None
+    recognizer = Recognizer(make_extractor(), make_classifier(), on_sentence=remember_sentence, debug=debug)
+    processed = 0
 
     # Okuyucu gelen her şeyi kuyruğa koyar; işleyici kuyrukta birden fazla kare
     # birikmişse yalnızca EN SONUNCUSUNU işler. Böylece kare işleme (30-60 ms)
@@ -124,6 +197,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                         continue
                     if isinstance(data, dict) and data.get("type") == "reset":
                         queue.put_nowait(("reset", None, 0.0))
+                    elif isinstance(data, dict) and data.get("type") in ("record", "record_stop", "record_undo"):
+                        queue.put_nowait(("control", data, 0.0))
                     # tanınmayan mesaj türleri yok sayılır
         finally:
             queue.put_nowait(("stop", None, 0.0))
@@ -135,21 +210,26 @@ async def ws_endpoint(ws: WebSocket) -> None:
             items = [await queue.get()]
             while not queue.empty():
                 items.append(queue.get_nowait())
-            frames: list[tuple[bytes, float]] = []
-            for kind, payload, t in items:
-                if kind == "frame":
-                    if DROP_STALE_FRAMES:
-                        frames = [(payload, t)]  # eskisinin üzerine yazar
-                    else:
-                        frames.append((payload, t))
-                elif kind == "reset":
-                    recognizer.reset()
-                    frames = []
-                elif kind == "stop":
+            # Sırayla işle. Arka arkaya birikmiş karelerden yalnızca sonuncusu işlenir;
+            # araya giren reset ya da kayıt komutu sırasını korur.
+            for index, (kind, payload, t) in enumerate(items):
+                if kind == "stop":
                     running = False
-            for payload, t in frames if running else []:
-                for out in await asyncio.to_thread(recognizer.process_frame, payload, t):
-                    await ws.send_json(out)
+                    break
+                if kind == "reset":
+                    recognizer.reset()
+                elif kind == "control":
+                    await ws.send_json(handle_record_control(recognizer, payload))
+                elif kind == "frame":
+                    newer_frame_waiting = index + 1 < len(items) and items[index + 1][0] == "frame"
+                    if DROP_STALE_FRAMES and newer_frame_waiting:
+                        continue
+                    processed += 1
+                    if DEBUG and processed % 30 == 1:  # yaklaşık iki saniyede bir
+                        LOG_DIR.mkdir(parents=True, exist_ok=True)
+                        (LOG_DIR / "son_kare.jpg").write_bytes(payload)
+                    for out in await asyncio.to_thread(recognizer.process_frame, payload, t):
+                        await ws.send_json(out)
     except (WebSocketDisconnect, RuntimeError):
         pass  # bağlantı koptu
     finally:

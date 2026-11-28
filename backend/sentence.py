@@ -33,7 +33,8 @@ def load_vocabulary() -> list[dict]:
 
 @lru_cache
 def _by_id() -> dict[str, dict]:
-    return {v["id"]: v for v in load_vocabulary()}
+    with open(VOCABULARY_PATH, encoding="utf-8") as f:
+        return {r["id"]: r for r in csv.DictReader(f)}
 
 
 @lru_cache
@@ -53,9 +54,31 @@ def build_sentence(glosses: list[str]) -> tuple[str, str]:
     tone = tone_for(glosses)
     text = _scenarios().get(tuple(glosses))
     if text is None:
-        words = [_by_id().get(g, {}).get("turkce", g) for g in glosses]
-        text = " ".join(words[:1] + [tr_lower(w) for w in words[1:]])
+        text = fallback_text(glosses)
     return text, tone
+
+
+def fallback_text(glosses: list[str]) -> str:
+    """Senaryo tablosunda olmayan dizi için: işaretlerin Türkçe yazımı yan yana.
+
+    Art arda gelen harfler (parmak alfabesi) tek kelime olarak birleştirilir:
+    HARF_A, HARF_B, HARF_C -> "ABC".
+    """
+    words: list[str] = []
+    spelling = False
+    for g in glosses:
+        row = _by_id().get(g, {})
+        word = row.get("turkce", g)
+        if row.get("grup") == "alfabe":
+            if spelling:
+                words[-1] += word
+            else:
+                words.append(word)
+            spelling = True
+        else:
+            words.append(word if not words else tr_lower(word))
+            spelling = False
+    return " ".join(words)
 
 
 def tr_lower(word: str) -> str:

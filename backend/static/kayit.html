@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIGNBRIDGE AI · Kayıt</title>
+<style>
+  :root { --bg:#12161c; --panel:#1b222b; --line:#2c3642; --text:#e8edf2; --muted:#93a1b0; --accent:#4da3ff; --ok:#3ecf8e; --warn:#ffb020; --bad:#ff5d5d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 24px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  h1 { font-size:1.15rem; margin:0; }
+  header p { margin:0; color:var(--muted); font-size:.9rem; }
+  main { display:grid; grid-template-columns:minmax(320px, 1.1fr) minmax(320px, 1fr); gap:20px; padding:20px 24px; max-width:1200px; margin:0 auto; }
+  @media (max-width: 860px) { main { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { font-size:.85rem; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin:0 0 10px; }
+  .video-wrap { position:relative; background:#000; border-radius:8px; overflow:hidden; aspect-ratio:4/3; }
+  video { width:100%; height:100%; object-fit:contain; transform:scaleX(-1); display:block; }
+  .badge { position:absolute; left:10px; top:10px; padding:4px 10px; border-radius:999px; font-weight:600; font-size:.85rem; background:#0008; }
+  .badge.rec { background:var(--bad); }
+  .framing { position:absolute; left:0; right:0; bottom:0; padding:8px 12px; font-weight:600; text-align:center; }
+  .framing.too_close, .framing.no_person { background:var(--warn); color:#201400; }
+  .framing.ok { background:#0a3d25cc; color:var(--ok); }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:12px 0 4px; }
+  input, select { width:100%; padding:9px 10px; border-radius:7px; border:1px solid var(--line); background:#10151b; color:var(--text); font:inherit; }
+  button { font:inherit; font-weight:600; padding:10px 14px; border-radius:7px; border:1px solid var(--line); background:#232c37; color:var(--text); cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#06223d; }
+  button.stop { background:var(--bad); border-color:var(--bad); color:#2b0505; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  .counter { font-size:3rem; font-weight:700; line-height:1; margin:6px 0 2px; font-variant-numeric:tabular-nums; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .note { margin-top:8px; min-height:1.5em; }
+  .note.warn { color:var(--warn); } .note.bad { color:var(--bad); } .note.ok { color:var(--ok); }
+  ol { margin:6px 0 0; padding-left:20px; color:var(--muted); font-size:.92rem; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; margin-top:6px; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  pre { white-space:pre-wrap; margin:8px 0 0; font:13px/1.45 ui-monospace, Menlo, monospace; color:var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SIGNBRIDGE AI · Kayıt</h1>
+  <p>Web kamerasından işaret tekrarı kaydeder. Görüntü saklanmaz; yalnızca iskelet noktaları bu bilgisayara yazılır.</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Kamera</h2>
+    <div class="video-wrap">
+      <video id="video" autoplay playsinline muted></video>
+      <span id="badge" class="badge">Kamera kapalı</span>
+      <div id="framing" class="framing" hidden></div>
+    </div>
+    <div class="row">
+      <button id="camera-btn" class="primary" type="button">Kamerayı başlat</button>
+    </div>
+    <p id="conn" class="muted note">Sunucu: bağlı değil</p>
+    <h2 style="margin-top:14px">Nasıl kaydedilir</h2>
+    <ol>
+      <li>Geri çekilin: baş üstte, bel altta görünsün. Kollar iki yanda aşağıda.</li>
+      <li>Adınızı yazın, işareti seçin, <b>Kaydı başlat</b>'a basın.</li>
+      <li>İşareti yapın, kolu indirin, sayacın arttığını görün. 5–8 kez tekrarlayın.</li>
+      <li>Hatalı tekrar olursa <b>Son tekrarı sil</b>. Bitince <b>Kaydı durdur</b>, sıradaki işarete geçin.</li>
+    </ol>
+  </section>
+
+  <section class="panel">
+    <h2>Kayıt</h2>
+    <label for="person">Kaydeden kişi</label>
+    <input id="person" placeholder="örn. emir" autocomplete="off" maxlength="20">
+    <label for="sign">İşaret</label>
+    <select id="sign"></select>
+
+    <div class="counter" id="count">0</div>
+    <div class="muted" id="count-label">bu kişi ve işaret için kayıtlı tekrar</div>
+    <p id="note" class="note muted"></p>
+
+    <div class="row">
+      <button id="rec-btn" class="primary" type="button" disabled>Kaydı başlat</button>
+      <button id="undo-btn" type="button" disabled>Son tekrarı sil</button>
+    </div>
+
+    <h2 style="margin-top:22px">Tanıyıcı</h2>
+    <p class="muted">Yeni kayıtlar, tanıyıcı güncellenene kadar kullanılmaz.</p>
+    <div class="row">
+      <button id="train-btn" type="button">Tanıyıcıyı güncelle</button>
+    </div>
+    <pre id="train-out" class="muted"></pre>
+
+    <h2 style="margin-top:22px">Kayıtlı tekrarlar</h2>
+    <div id="dataset" class="muted">Yükleniyor…</div>
+  </section>
+</main>
+
+<canvas id="canvas" hidden></canvas>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const el = { video: $('video'), canvas: $('canvas'), badge: $('badge'), framing: $('framing'), cameraBtn: $('camera-btn'),
+    conn: $('conn'), person: $('person'), sign: $('sign'), count: $('count'), note: $('note'), recBtn: $('rec-btn'),
+    undoBtn: $('undo-btn'), trainBtn: $('train-btn'), trainOut: $('train-out'), dataset: $('dataset') };
+  const FPS = 15, LONG_SIDE = 640, JPEG_QUALITY = 0.7;
+  const state = { stream: null, socket: null, timer: null, encoding: false, recording: false, vocabulary: [], counts: {} };
+
+  const FRAMING_TEXT = {
+    ok: 'Kadraj uygun',
+    too_close: 'Geri çekilin: beliniz görünmüyor, eller kadraja girmez',
+    no_person: 'Kişi görünmüyor',
+  };
+
+  // Sunucudaki clean_person ile aynı kural: Türkçe harfleri sadeleştir, harf ve rakam dışını at.
+  function cleanPerson(name) {
+    const map = { 'ç':'c','ğ':'g','ı':'i','ö':'o','ş':'s','ü':'u','Ç':'c','Ğ':'g','İ':'i','Ö':'o','Ş':'s','Ü':'u','I':'i' };
+    return name.replace(/[çğıöşüÇĞİÖŞÜI]/g, (c) => map[c]).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+  }
+
+  function setNote(text, kind) { el.note.textContent = text; el.note.className = 'note ' + (kind || 'muted'); }
+
+  function currentCount() {
+    const person = cleanPerson(el.person.value);
+    return ((state.counts[el.sign.value] || {})[person]) || 0;
+  }
+
+  function refreshButtons() {
+    const ready = state.socket && state.socket.readyState === 1 && cleanPerson(el.person.value) && el.sign.value;
+    el.recBtn.disabled = !ready;
+    el.undoBtn.disabled = !ready || Number(el.count.textContent) === 0;
+    el.person.disabled = el.sign.disabled = state.recording;
+    el.recBtn.textContent = state.recording ? 'Kaydı durdur' : 'Kaydı başlat';
+    el.recBtn.className = state.recording ? 'stop' : 'primary';
+    el.badge.textContent = !state.stream ? 'Kamera kapalı' : state.recording ? '● KAYIT' : 'Hazır';
+    el.badge.className = 'badge' + (state.recording ? ' rec' : '');
+  }
+
+  async function loadVocabulary() {
+    const list = await fetch('/vocabulary').then((r) => r.json());
+    state.vocabulary = list;
+    el.sign.textContent = '';
+    list.concat([{ id: 'BOS', turkce: 'İşaret yok (rastgele hareketler)' }]).forEach((v) => {
+      const o = document.createElement('option');
+      o.value = v.id; o.textContent = v.turkce + '  ·  ' + v.id;
+      el.sign.appendChild(o);
+    });
+  }
+
+  async function loadDataset() {
+    state.counts = await fetch('/dataset').then((r) => r.json());
+    const people = Array.from(new Set(Object.values(state.counts).flatMap((c) => Object.keys(c)))).sort();
+    const labels = Object.keys(state.counts).sort();
+    if (!labels.length) { el.dataset.textContent = 'Henüz kayıt yok.'; }
+    else {
+      const names = Object.fromEntries(state.vocabulary.map((v) => [v.id, v.turkce]));
+      const table = document.createElement('table');
+      const head = table.insertRow();
+      ['İşaret'].concat(people).forEach((h) => { const th = document.createElement('th'); th.textContent = h; head.appendChild(th); });
+      labels.forEach((label) => {
+        const row = table.insertRow();
+        row.insertCell().textContent = names[label] || label;
+        people.forEach((p) => { const c = row.insertCell(); c.className = 'n'; c.textContent = state.counts[label][p] || '–'; });
+      });
+      el.dataset.textContent = ''; el.dataset.appendChild(table);
+    }
+    if (!state.recording) el.count.textContent = String(currentCount());
+    refreshButtons();
+  }
+
+  function connect() {
+    const s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    state.socket = s;
+    s.onopen = () => { el.conn.textContent = 'Sunucu: bağlı'; refreshButtons(); };
+    s.onclose = () => {
+      if (state.socket !== s) return;
+      state.socket = null; state.recording = false;
+      el.conn.textContent = 'Sunucu: bağlantı koptu';
+      refreshButtons();
+      if (state.stream) setTimeout(() => { if (state.stream && !state.socket) connect(); }, 2000);
+    };
+    s.onmessage = (event) => {
+      let m; try { m = JSON.parse(event.data); } catch (e) { return; }
+      if (m.type === 'status') {
+        el.framing.hidden = false; el.framing.className = 'framing ' + m.framing;
+        el.framing.textContent = FRAMING_TEXT[m.framing] || m.framing;
+      } else if (m.type === 'record_state') {
+        state.recording = m.recording;
+        if (m.recording) { el.count.textContent = String(m.count); setNote('Kayıt açık. İşareti yapıp kolunuzu indirin.', 'ok'); }
+        else { setNote('Kayıt durdu.'); loadDataset(); }
+        refreshButtons();
+      } else if (m.type === 'recorded') {
+        el.count.textContent = String(m.count);
+        if (m.undone) setNote('Son tekrar silindi.');
+        else if (m.hands < 0.5) setNote('Kaydedildi (' + m.seconds + ' sn), ama eller karelerin yalnızca %' + Math.round(m.hands * 100) + '\'inde görüldü. Işığı ve kadrajı kontrol edin; bu tekrarı silmek isteyebilirsiniz.', 'warn');
+        else setNote('Kaydedildi: ' + m.seconds + ' sn, eller karelerin %' + Math.round(m.hands * 100) + '\'inde görüldü.', 'ok');
+        refreshButtons();
+      } else if (m.type === 'prediction' && !state.recording) {
+        setNote('Tanınan: ' + m.gloss + ' (güven %' + Math.round(m.confidence * 100) + ')');
+      } else if (m.type === 'error') {
+        setNote(m.message, 'bad');
+      }
+    };
+  }
+
+  function sendFrame() {
+    const s = state.socket, v = el.video;
+    if (!s || s.readyState !== 1 || state.encoding || s.bufferedAmount > 1000000 || v.readyState < 2 || !v.videoWidth) return;
+    const scale = LONG_SIDE / Math.max(v.videoWidth, v.videoHeight);   // oranı bozmadan küçült
+    el.canvas.width = Math.round(v.videoWidth * scale); el.canvas.height = Math.round(v.videoHeight * scale);
+    el.canvas.getContext('2d').drawImage(v, 0, 0, el.canvas.width, el.canvas.height);  // aynalanmadan
+    state.encoding = true;
+    el.canvas.toBlob((blob) => { state.encoding = false; if (blob && state.socket === s && s.readyState === 1) s.send(blob); }, 'image/jpeg', JPEG_QUALITY);
+  }
+
+  async function startCamera() {
+    el.cameraBtn.disabled = true;
+    try {
+      state.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      el.video.srcObject = state.stream;
+      el.cameraBtn.textContent = 'Kamerayı durdur';
+      connect();
+      state.timer = setInterval(sendFrame, Math.round(1000 / FPS));
+    } catch (err) {
+      setNote('Kamera açılamadı: ' + (err && err.message ? err.message : err), 'bad');
+    } finally { el.cameraBtn.disabled = false; refreshButtons(); }
+  }
+
+  function stopCamera() {
+    clearInterval(state.timer);
+    if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+    state.stream = null; el.video.srcObject = null;
+    const s = state.socket; state.socket = null; state.recording = false;
+    if (s) s.close();
+    el.cameraBtn.textContent = 'Kamerayı başlat'; el.conn.textContent = 'Sunucu: bağlı değil'; el.framing.hidden = true;
+    refreshButtons(); loadDataset();
+  }
+
+  function send(message) { if (state.socket && state.socket.readyState === 1) state.socket.send(JSON.stringify(message)); }
+
+  el.cameraBtn.addEventListener('click', () => (state.stream ? stopCamera() : startCamera()));
+  el.recBtn.addEventListener('click', () => {
+    if (state.recording) send({ type: 'record_stop' });
+    else send({ type: 'record', label: el.sign.value, person: cleanPerson(el.person.value) });
+  });
+  el.undoBtn.addEventListener('click', () => send({ type: 'record_undo', label: el.sign.value, person: cleanPerson(el.person.value) }));
+  el.person.addEventListener('input', () => { localStorage.setItem('signbridge-person', el.person.value); el.count.textContent = String(currentCount()); refreshButtons(); });
+  el.sign.addEventListener('change', () => { el.count.textContent = String(currentCount()); setNote(''); refreshButtons(); });
+
+  el.trainBtn.addEventListener('click', async () => {
+    el.trainBtn.disabled = true; el.trainOut.textContent = 'Güncelleniyor…';
+    try {
+      const r = await fetch('/train', { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+      const lines = [
+        d.samples + ' tekrar, ' + d.signs + ' işaret, ' + d.persons.length + ' kişi (' + d.persons.join(', ') + ')',
+        'Aynı kişi, tekrar dışarıda: ' + d.rep_out.correct + '/' + d.rep_out.total + ' doğru',
+      ];
+      if (d.person_out && d.person_out.total) {
+        lines.push('Hiç görülmemiş kişi: ' + d.person_out.correct + '/' + d.person_out.total + ' doğru');
+        Object.entries(d.person_out.per_person).forEach(([p, v]) => lines.push('   ' + p + ': ' + v[0] + '/' + v[1]));
+      } else {
+        lines.push('Hiç görülmemiş kişi ölçümü için en az iki kişinin aynı işaretleri kaydetmesi gerekir.');
+      }
+      lines.push('Tanıyıcı güncellendi. Canlı çeviri sayfasını yenileyin.');
+      el.trainOut.textContent = lines.join('\n');
+      if (state.socket) state.socket.close();   // yeni tanıyıcıyla yeniden bağlan
+    } catch (err) { el.trainOut.textContent = 'Güncellenemedi: ' + err.message; }
+    finally { el.trainBtn.disabled = false; }
+  });
+
+  window.addEventListener('beforeunload', () => { if (state.stream) stopCamera(); });
+
+  el.person.value = localStorage.getItem('signbridge-person') || '';
+  loadVocabulary().then(loadDataset).catch((err) => setNote('Sunucuya ulaşılamadı: ' + err.message, 'bad'));
+  refreshButtons();
+})();
+</script>
+</body>
+</html>
