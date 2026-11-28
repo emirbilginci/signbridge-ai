@@ -508,3 +508,11 @@ textarea { resize: vertical; }
     30%, 100% { transform: scale(1); }
   }
 }
+
+/* Katkı sayfası: "işaret değil" kaydı için açıklama */
+.practice-hint {
+  margin: -4px 0 14px; padding: 10px 14px;
+  border-left: 6px solid var(--blue);
+  background: var(--paper);
+  max-width: 78ch;
+}

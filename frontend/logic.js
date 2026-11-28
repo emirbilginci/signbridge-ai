@@ -174,7 +174,10 @@
 
   // İşaret kimliğinden sekmeyi bulur: cümle, harf ya da kelime.
   // ACİL işareti SMS'i tetiklediği için cümlelerle birlikte, herkese çektirilir.
+  // BOS ("işaret yok") ayrı sekmededir: rastgele hareket kayıtları, tanıyıcının
+  // boş kamerada ya da gelişigüzel harekette işaret uydurmasını azaltır.
   function signGroup(id) {
+    if (id === IDLE_GLOSS) return 'bos';
     if (/^CUMLE_/.test(id) || id === EMERGENCY_GLOSS) return 'cumle';
     if (/^HARF_/.test(id)) return 'harf';
     return 'kelime';

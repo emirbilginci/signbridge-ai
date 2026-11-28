@@ -229,3 +229,8 @@ test('işaretler cümle, harf ve kelime sekmelerine ayrılır', () => {
   const groups = Object.keys(VOCABULARY).map(L.signGroup);
   assert.ok(groups.includes('cumle') && groups.includes('harf') && groups.includes('kelime'));
 });
+
+test('"işaret yok" sınıfı ayrı sekmededir', () => {
+  assert.strictEqual(L.signGroup('BOS'), 'bos');
+  assert.strictEqual(L.signGroup(L.IDLE_GLOSS), 'bos');
+});

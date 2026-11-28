@@ -37,6 +37,7 @@
     progress: $('progress'),
     practiceStep: $('practice-step'),
     practiceName: $('practice-name'),
+    practiceHint: $('practice-hint'),
     refVideo: $('ref-video'),
     refMissing: $('ref-missing'),
     video: $('video'),
@@ -100,8 +101,16 @@
       state.vocabulary = Object.keys(local).map((id) => ({ id: id, turkce: local[id] }));
       showServerError(true);
     }
+    // "İşaret yok" sınıfı kelime listesinde yer almaz ama sunucu kaydını kabul eder.
+    state.vocabulary = state.vocabulary
+      .filter((v) => v.id !== L.IDLE_GLOSS)
+      .concat([{ id: L.IDLE_GLOSS, turkce: 'İşaret değil: gelişigüzel hareket' }]);
     renderSigns();
   }
+
+  const IDLE_HINT =
+    'Burada işaret YAPMAYIN. Saçınızı düzeltin, kolunuzu kaşıyın, bir şeye uzanın, el sallayın. ' +
+    'Her hareketten sonra ellerinizi indirin. Bu kayıtlar, sistemin gelişigüzel hareketi işaret sanmamasını sağlar.';
 
   async function loadDataset() {
     try {
@@ -201,6 +210,8 @@
     state.selected = id;
     el.practiceStep.hidden = false;
     el.practiceName.textContent = nameOf(id);
+    el.practiceHint.textContent = id === L.IDLE_GLOSS ? IDLE_HINT : '';
+    el.practiceHint.hidden = id !== L.IDLE_GLOSS;
     el.count.textContent = String(myCount(id));
     el.target.textContent = String(CONFIG.target);
     setNote(state.cameraOn ? 'Örneği izleyin, hazır olunca kaydı başlatın.' : 'Kamerayı başlatın, sonra kaydı başlatın.');
@@ -214,6 +225,10 @@
   function loadReference(id) {
     el.refVideo.hidden = true;
     el.refMissing.hidden = false;
+    el.refMissing.textContent =
+      id === L.IDLE_GLOSS
+        ? 'Örnek yok: bu bölümde işaret yapılmaz.'
+        : 'Bu işaret için örnek video yok. Ekip üyesi işareti gösterecek.';
     el.refVideo.onloadeddata = () => {
       if (state.selected !== id) return;
       el.refVideo.hidden = false;
