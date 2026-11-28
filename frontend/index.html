@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SIGNBRIDGE AI · Canlı Çeviri</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">SB</span>
+      <div>
+        <h1>SIGNBRIDGE AI</h1>
+        <p class="slogan">İletişimde engel yok, kriz anında kimse yalnız değil.</p>
+      </div>
+    </div>
+    <p id="mode-banner" class="mode-banner" role="status"></p>
+  </header>
+
+  <main class="layout">
+    <!-- SOL: kamera -->
+    <section class="panel camera-panel" aria-labelledby="camera-title">
+      <h2 id="camera-title">Kamera</h2>
+
+      <div class="video-frame" id="video-frame">
+        <video id="video" autoplay playsinline muted aria-label="Canlı kamera görüntüsü"></video>
+        <p id="video-placeholder" class="video-placeholder">Kamera kapalı</p>
+      </div>
+
+      <div class="controls">
+        <button id="camera-btn" class="btn btn-primary" type="button" aria-pressed="false">Kamerayı başlat</button>
+      </div>
+      <p id="camera-error" class="error-text" role="alert" hidden></p>
+
+      <ul class="status-list">
+        <li id="camera-status" class="status" data-state="off">
+          <span class="status-icon" aria-hidden="true">○</span>
+          <span class="status-label">Kamera:</span>
+          <span class="status-text">Kapalı</span>
+        </li>
+        <li id="conn-status" class="status" data-state="off">
+          <span class="status-icon" aria-hidden="true">○</span>
+          <span class="status-label">Sunucu:</span>
+          <span class="status-text">Bağlı değil</span>
+        </li>
+        <li class="status" data-state="info">
+          <span class="status-icon" aria-hidden="true">→</span>
+          <span class="status-label">Gönderilen kare:</span>
+          <span class="status-text" id="frame-count">0</span>
+        </li>
+      </ul>
+    </section>
+
+    <!-- SAĞ: çeviri -->
+    <div class="right-column">
+      <section class="panel" aria-labelledby="signs-title">
+        <div class="panel-head">
+          <h2 id="signs-title">Tanınan işaretler</h2>
+          <p class="last-sign">Son işaret: <strong id="last-gloss">—</strong> <span id="last-confidence"></span></p>
+        </div>
+        <ol id="gloss-list" class="gloss-list" aria-live="polite" aria-label="Tanınan işaret dizisi"></ol>
+        <p id="gloss-empty" class="muted">Henüz işaret tanınmadı.</p>
+      </section>
+
+      <section id="subtitle-panel" class="panel subtitle-panel" data-tone="none" aria-labelledby="subtitle-title">
+        <div class="panel-head">
+          <h2 id="subtitle-title">Altyazı</h2>
+          <span id="tone-badge" class="tone-badge" hidden></span>
+        </div>
+        <p id="subtitle" class="subtitle" aria-live="assertive">Cümle tamamlanınca burada görünecek.</p>
+
+        <div class="controls">
+          <button id="speak-btn" class="btn" type="button" disabled>Tekrar oku</button>
+          <button id="mute-btn" class="btn" type="button" aria-pressed="false">Ses: Açık</button>
+        </div>
+        <p id="voice-note" class="muted" hidden></p>
+
+        <div class="feedback" aria-labelledby="feedback-title">
+          <h3 id="feedback-title">Bu çeviri doğru mu?</h3>
+          <div class="controls">
+            <button id="correct-btn" class="btn btn-ok" type="button" disabled>✓ Doğru</button>
+            <button id="wrong-btn" class="btn btn-bad" type="button" disabled>✗ Yanlış</button>
+          </div>
+          <form id="correction-form" class="correction-form" hidden>
+            <label for="correction-input">Doğrusu ne olmalıydı? (boş bırakılabilir)</label>
+            <textarea id="correction-input" rows="2"></textarea>
+            <div class="controls">
+              <button class="btn btn-primary" type="submit">Gönder</button>
+              <button id="correction-cancel" class="btn" type="button">Vazgeç</button>
+            </div>
+          </form>
+          <p id="feedback-status" class="muted" role="status"></p>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="history-title">
+        <div class="panel-head">
+          <h2 id="history-title">Önceki cümleler</h2>
+          <button id="clear-btn" class="btn btn-small" type="button">Temizle</button>
+        </div>
+        <ul id="history-list" class="history-list"></ul>
+        <p id="history-empty" class="muted">Henüz cümle yok.</p>
+      </section>
+    </div>
+  </main>
+
+  <canvas id="capture-canvas" width="640" height="480" hidden></canvas>
+
+  <script src="vocabulary.js"></script>
+  <script src="logic.js"></script>
+  <script src="mock.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

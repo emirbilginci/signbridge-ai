@@ -1,0 +1,572 @@
+// app.js — sayfayı yöneten kod: kamera, sunucu bağlantısı, altyazı, ses, geri bildirim.
+(function () {
+  'use strict';
+
+  const L = window.SignLogic;
+  // id -> Türkçe yazım. Başlangıçta vocabulary.js içindeki yerel kopya kullanılır;
+  // canlı modda sunucunun GET /vocabulary yanıtı gelince onunla değiştirilir.
+  let vocabulary = window.SIGN_VOCABULARY || {};
+
+  // ---- Ayarlar (sözleşme: depo kökündeki CLAUDE.md) ----
+  const CONFIG = {
+    wsUrl: 'ws://localhost:8000/ws',
+    feedbackUrl: 'http://localhost:8000/feedback',
+    vocabularyUrl: 'http://localhost:8000/vocabulary',
+    fps: 15,
+    width: 640, // kameradan istenen boyut ve gönderilen karenin en büyük genişliği
+    height: 480,
+    jpegQuality: 0.7,
+    reconnectMs: 2000,
+    maxBufferedBytes: 1000000, // sunucu yetişemiyorsa kare biriktirme, atla
+    historyLimit: 8,
+  };
+
+  // 'mock' = sahte sunucu (varsayılan), 'live' = gerçek backend (?mode=live)
+  const MODE = L.getMode(window.location.search);
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    modeBanner: $('mode-banner'),
+    video: $('video'),
+    videoFrame: $('video-frame'),
+    videoPlaceholder: $('video-placeholder'),
+    canvas: $('capture-canvas'),
+    cameraBtn: $('camera-btn'),
+    cameraError: $('camera-error'),
+    cameraStatus: $('camera-status'),
+    connStatus: $('conn-status'),
+    frameCount: $('frame-count'),
+    lastGloss: $('last-gloss'),
+    lastConfidence: $('last-confidence'),
+    glossList: $('gloss-list'),
+    glossEmpty: $('gloss-empty'),
+    subtitlePanel: $('subtitle-panel'),
+    subtitle: $('subtitle'),
+    toneBadge: $('tone-badge'),
+    speakBtn: $('speak-btn'),
+    muteBtn: $('mute-btn'),
+    voiceNote: $('voice-note'),
+    correctBtn: $('correct-btn'),
+    wrongBtn: $('wrong-btn'),
+    correctionForm: $('correction-form'),
+    correctionInput: $('correction-input'),
+    correctionCancel: $('correction-cancel'),
+    feedbackStatus: $('feedback-status'),
+    historyList: $('history-list'),
+    historyEmpty: $('history-empty'),
+    clearBtn: $('clear-btn'),
+  };
+
+  const EMPTY_SUBTITLE = 'Cümle tamamlanınca burada görünecek.';
+
+  const state = {
+    cameraOn: false,
+    stream: null,
+    frameTimer: null,
+    encoding: false,
+    socket: null,
+    reconnectTimer: null,
+    framesSent: 0,
+    sequence: [], // ekrandaki işaret dizisi
+    sequenceClosed: false, // cümle geldiyse sıradaki işaret yeni dizi başlatır
+    sentence: null, // { id, text, tone, glosses, feedback }
+    history: [],
+    muted: false,
+    stub: false, // sunucu "stub": true yolladıysa tahminler sahtedir
+    vocabularyLoaded: false, // canlı modda liste sunucudan alındı mı
+  };
+
+  // ------------------------------------------------------------------
+  // Durum satırları (renk + simge + yazı; yalnızca renge güvenmiyoruz)
+  // ------------------------------------------------------------------
+  const STATUS_ICONS = { on: '●', off: '○', wait: '◐', error: '▲' };
+
+  function setStatus(node, stateName, text) {
+    node.dataset.state = stateName;
+    node.querySelector('.status-icon').textContent = STATUS_ICONS[stateName] || '○';
+    node.querySelector('.status-text').textContent = text;
+  }
+
+  function showModeBanner() {
+    if (MODE === 'mock') {
+      el.modeBanner.dataset.mode = 'mock';
+      el.modeBanner.textContent = 'DEMO VERİSİ — model bağlı değil, işaretler örnek';
+    } else if (state.stub) {
+      el.modeBanner.dataset.mode = 'stub';
+      el.modeBanner.textContent = '⚠ SAHTE TAHMİN MODU — model eğitilmedi, işaretler gerçek tanıma değil';
+    } else {
+      el.modeBanner.dataset.mode = 'live';
+      el.modeBanner.textContent = 'CANLI — ' + CONFIG.wsUrl;
+    }
+  }
+
+  // Sunucu mesajındaki "stub" alanına göre uyarıyı açar ya da kapatır.
+  function setStub(isStub) {
+    if (state.stub === isStub) return;
+    state.stub = isStub;
+    showModeBanner();
+  }
+
+  // Canlı modda kelime listesini sunucudan alır. Alınamazsa yerel kopya kalır
+  // ve bir sonraki bağlantıda yeniden denenir.
+  async function loadVocabulary() {
+    if (MODE !== 'live' || state.vocabularyLoaded) return;
+    try {
+      const response = await fetch(CONFIG.vocabularyUrl);
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const map = L.vocabularyFromList(await response.json());
+      if (!map) throw new Error('beklenmeyen yanıt biçimi');
+      vocabulary = map;
+      state.vocabularyLoaded = true;
+      renderSequence();
+      renderHistory();
+      if (state.sequence.length > 0) {
+        el.lastGloss.textContent = label(state.sequence[state.sequence.length - 1].gloss);
+      }
+    } catch (err) {
+      console.warn('Kelime listesi sunucudan alınamadı, yerel kopya kullanılıyor:', err.message);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Kamera
+  // ------------------------------------------------------------------
+  function cameraErrorMessage(err) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return 'Bu sayfa kameraya erişemiyor. Sayfayı http://localhost üzerinden açın (bkz. README).';
+    }
+    switch (err && err.name) {
+      case 'NotAllowedError':
+        return 'Kamera izni verilmedi. Adres çubuğundaki kamera simgesinden izin verip tekrar deneyin.';
+      case 'NotFoundError':
+        return 'Kamera bulunamadı. Kameranın takılı olduğundan emin olun.';
+      case 'NotReadableError':
+        return 'Kamera başka bir uygulama tarafından kullanılıyor olabilir.';
+      default:
+        return 'Kamera açılamadı: ' + (err && err.message ? err.message : 'bilinmeyen hata');
+    }
+  }
+
+  async function startCamera() {
+    el.cameraError.hidden = true;
+    setStatus(el.cameraStatus, 'wait', 'İzin bekleniyor…');
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('mediaDevices yok');
+      }
+      state.stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: CONFIG.width }, height: { ideal: CONFIG.height } },
+        audio: false,
+      });
+    } catch (err) {
+      setStatus(el.cameraStatus, 'error', 'Açılamadı');
+      el.cameraError.textContent = cameraErrorMessage(err);
+      el.cameraError.hidden = false;
+      return;
+    }
+
+    el.video.srcObject = state.stream;
+    try {
+      await el.video.play();
+    } catch (e) {
+      /* autoplay engellenirse video yine de srcObject ile gösterilir */
+    }
+
+    state.cameraOn = true;
+    el.videoFrame.dataset.on = 'true';
+    el.videoPlaceholder.hidden = true;
+    el.cameraBtn.textContent = 'Kamerayı durdur';
+    el.cameraBtn.setAttribute('aria-pressed', 'true');
+    setStatus(el.cameraStatus, 'on', 'Açık');
+
+    connect();
+    state.frameTimer = setInterval(sendFrame, Math.round(1000 / CONFIG.fps));
+  }
+
+  function stopCamera() {
+    state.cameraOn = false;
+    clearInterval(state.frameTimer);
+    state.frameTimer = null;
+    if (state.stream) {
+      state.stream.getTracks().forEach((t) => t.stop());
+      state.stream = null;
+    }
+    el.video.srcObject = null;
+    el.videoFrame.dataset.on = 'false';
+    el.videoPlaceholder.hidden = false;
+    el.cameraBtn.textContent = 'Kamerayı başlat';
+    el.cameraBtn.setAttribute('aria-pressed', 'false');
+    setStatus(el.cameraStatus, 'off', 'Kapalı');
+    disconnect();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+  }
+
+  // Videodan bir kare alır, JPEG'e çevirir ve sunucuya yollar.
+  function sendFrame() {
+    const s = state.socket;
+    if (!state.cameraOn || !s || s.readyState !== 1) return;
+    if (state.encoding) return; // önceki kare hâlâ sıkıştırılıyor
+    if (s.bufferedAmount > CONFIG.maxBufferedBytes) return; // sunucu geride, bu kareyi atla
+    if (el.video.readyState < 2) return; // video henüz kare vermiyor
+
+    // Kare kameranın kendi en-boy oranıyla gönderilir; görüntü esnetilmez.
+    const size = L.frameSize(el.video.videoWidth, el.video.videoHeight, CONFIG.width);
+    if (!size) return;
+    if (el.canvas.width !== size.width) el.canvas.width = size.width;
+    if (el.canvas.height !== size.height) el.canvas.height = size.height;
+
+    const ctx = el.canvas.getContext('2d');
+    ctx.drawImage(el.video, 0, 0, size.width, size.height);
+    state.encoding = true;
+    el.canvas.toBlob(
+      (blob) => {
+        state.encoding = false;
+        if (!blob || state.socket !== s || s.readyState !== 1) return;
+        s.send(blob);
+        state.framesSent += 1;
+        el.frameCount.textContent = String(state.framesSent);
+      },
+      'image/jpeg',
+      CONFIG.jpegQuality
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Sunucu bağlantısı (gerçek WebSocket ya da MockSocket)
+  // ------------------------------------------------------------------
+  function connect() {
+    clearTimeout(state.reconnectTimer);
+    setStatus(el.connStatus, 'wait', 'Bağlanıyor…');
+
+    let s;
+    try {
+      s = MODE === 'mock' ? new window.MockSocket() : new WebSocket(CONFIG.wsUrl);
+    } catch (err) {
+      setStatus(el.connStatus, 'error', 'Bağlantı kurulamadı');
+      scheduleReconnect();
+      return;
+    }
+    state.socket = s;
+
+    s.onopen = () => {
+      if (state.socket !== s) return;
+      setStatus(el.connStatus, 'on', MODE === 'mock' ? 'Demo sunucusu (sahte veri)' : 'Bağlı');
+      loadVocabulary();
+    };
+    s.onmessage = (event) => {
+      if (state.socket !== s) return; // eski bağlantıdan geciken mesajı yok say
+      if (typeof event.data !== 'string') return;
+      handleMessage(event.data);
+    };
+    s.onclose = () => {
+      if (state.socket !== s) return;
+      state.socket = null;
+      if (state.cameraOn) {
+        setStatus(el.connStatus, 'error', 'Bağlantı koptu, yeniden deneniyor…');
+        resetSequence(); // yarım kalan dizi yeni bağlantıya taşınmasın
+        scheduleReconnect();
+      } else {
+        setStatus(el.connStatus, 'off', 'Bağlı değil');
+      }
+    };
+    s.onerror = () => {
+      /* ayrıntı tarayıcı konsolunda; onclose zaten tetiklenir */
+    };
+  }
+
+  function scheduleReconnect() {
+    clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = setTimeout(() => {
+      if (state.cameraOn && !state.socket) connect();
+    }, CONFIG.reconnectMs);
+  }
+
+  function disconnect() {
+    clearTimeout(state.reconnectTimer);
+    const s = state.socket;
+    state.socket = null;
+    if (s) {
+      try {
+        s.close();
+      } catch (e) {
+        /* zaten kapalı */
+      }
+    }
+    setStatus(el.connStatus, 'off', 'Bağlı değil');
+  }
+
+  // ------------------------------------------------------------------
+  // Gelen mesajlar
+  // ------------------------------------------------------------------
+  function handleMessage(raw) {
+    const result = L.parseMessage(raw);
+    if (!result.ok) {
+      console.warn('Sözleşmeye uymayan mesaj atlandı:', result.error, raw);
+      return;
+    }
+    setStub(result.msg.stub);
+    if (result.msg.type === 'prediction') onPrediction(result.msg);
+    else onSentence(result.msg);
+  }
+
+  function label(gloss) {
+    return L.displayLabel(gloss, vocabulary);
+  }
+
+  function onPrediction(msg) {
+    if (msg.gloss === L.IDLE_GLOSS) return; // "işaret yok" tahmini ekrana yazılmaz
+    if (state.sequenceClosed) {
+      state.sequence = [];
+      state.sequenceClosed = false;
+    }
+    state.sequence = L.addGloss(state.sequence, msg.gloss, msg.confidence);
+    el.lastGloss.textContent = label(msg.gloss);
+    el.lastConfidence.textContent = '(güven ' + L.formatConfidence(msg.confidence) + ')';
+    renderSequence();
+  }
+
+  function onSentence(msg) {
+    // Cümledeki işaret listesi sunucunun son sözüdür; ekrandaki diziyi onunla eşitle.
+    state.sequence = L.sequenceFromSentence(msg.glosses, state.sequenceClosed ? [] : state.sequence);
+    state.sequenceClosed = true;
+    state.sentence = { id: msg.id, text: msg.text, tone: msg.tone, glosses: msg.glosses, feedback: null };
+    state.history.unshift(state.sentence);
+    state.history = state.history.slice(0, CONFIG.historyLimit);
+
+    renderSequence();
+    renderSentence();
+    renderHistory();
+    speak(msg.text, msg.tone);
+  }
+
+  function resetSequence() {
+    state.sequence = [];
+    state.sequenceClosed = false;
+    el.lastGloss.textContent = '—';
+    el.lastConfidence.textContent = '';
+    renderSequence();
+  }
+
+  // ------------------------------------------------------------------
+  // Ekrana çizim
+  // ------------------------------------------------------------------
+  function renderSequence() {
+    el.glossList.textContent = '';
+    state.sequence.forEach((item) => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'gloss-name';
+      name.textContent = label(item.gloss);
+      li.appendChild(name);
+      if (item.confidence !== null) {
+        const conf = document.createElement('span');
+        conf.className = 'gloss-conf';
+        conf.textContent = L.formatConfidence(item.confidence);
+        conf.setAttribute('aria-label', 'güven ' + L.formatConfidence(item.confidence));
+        li.appendChild(conf);
+      }
+      el.glossList.appendChild(li);
+    });
+    el.glossEmpty.hidden = state.sequence.length > 0;
+  }
+
+  function renderSentence() {
+    const s = state.sentence;
+    closeCorrectionForm();
+    if (!s) {
+      el.subtitlePanel.dataset.tone = 'none';
+      el.subtitle.textContent = EMPTY_SUBTITLE;
+      el.toneBadge.hidden = true;
+      el.speakBtn.disabled = true;
+      el.correctBtn.disabled = true;
+      el.wrongBtn.disabled = true;
+      el.feedbackStatus.textContent = '';
+      return;
+    }
+    const tone = L.toneSettings(s.tone);
+    el.subtitlePanel.dataset.tone = s.tone;
+    el.subtitle.textContent = s.text;
+    el.toneBadge.hidden = false;
+    el.toneBadge.dataset.tone = s.tone;
+    el.toneBadge.textContent = tone.icon + ' ' + tone.label;
+    el.speakBtn.disabled = false;
+    el.correctBtn.disabled = s.feedback !== null;
+    el.wrongBtn.disabled = s.feedback !== null;
+    el.feedbackStatus.textContent = '';
+  }
+
+  function feedbackLabel(feedback) {
+    if (feedback === 'correct') return ' · ✓ doğru işaretlendi';
+    if (feedback === 'wrong') return ' · ✗ yanlış işaretlendi';
+    return '';
+  }
+
+  function renderHistory() {
+    el.historyList.textContent = '';
+    state.history.forEach((s) => {
+      const li = document.createElement('li');
+      li.dataset.tone = s.tone;
+      const text = document.createElement('div');
+      text.className = 'history-text';
+      text.textContent = s.text;
+      const meta = document.createElement('div');
+      meta.className = 'history-meta';
+      meta.textContent =
+        L.toneSettings(s.tone).label + ' · ' + s.glosses.map(label).join(' → ') + feedbackLabel(s.feedback);
+      li.appendChild(text);
+      li.appendChild(meta);
+      el.historyList.appendChild(li);
+    });
+    el.historyEmpty.hidden = state.history.length > 0;
+  }
+
+  // ------------------------------------------------------------------
+  // Sesli okuma (tarayıcının kendi ses motoru)
+  // ------------------------------------------------------------------
+  let turkishVoice = null;
+
+  function loadVoices() {
+    if (!window.speechSynthesis) {
+      el.voiceNote.textContent = 'Bu tarayıcı sesli okumayı desteklemiyor; yalnızca altyazı gösterilecek.';
+      el.voiceNote.hidden = false;
+      el.muteBtn.disabled = true;
+      return;
+    }
+    const voices = window.speechSynthesis.getVoices();
+    turkishVoice = L.pickTurkishVoice(voices);
+    if (voices.length > 0 && !turkishVoice) {
+      el.voiceNote.textContent =
+        'Türkçe ses bulunamadı; okuma tarayıcının varsayılan sesiyle yapılacak ve telaffuz bozuk olabilir.';
+      el.voiceNote.hidden = false;
+    } else {
+      el.voiceNote.hidden = true;
+    }
+  }
+
+  function speak(text, tone) {
+    if (state.muted || !window.speechSynthesis) return;
+    const settings = L.toneSettings(tone);
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'tr-TR';
+    if (turkishVoice) utterance.voice = turkishVoice;
+    utterance.rate = settings.rate;
+    utterance.pitch = settings.pitch;
+    window.speechSynthesis.cancel(); // önceki cümle hâlâ okunuyorsa kes
+    window.speechSynthesis.speak(utterance);
+  }
+
+  // ------------------------------------------------------------------
+  // Geri bildirim
+  // ------------------------------------------------------------------
+  function closeCorrectionForm() {
+    el.correctionForm.hidden = true;
+    el.correctionInput.value = '';
+  }
+
+  async function sendFeedback(correct, correctedText) {
+    const s = state.sentence;
+    if (!s || s.feedback !== null) return;
+    const body = L.buildFeedback(s.id, correct, correctedText);
+
+    el.correctBtn.disabled = true;
+    el.wrongBtn.disabled = true;
+    closeCorrectionForm();
+
+    if (MODE === 'mock') {
+      // Demo modunda gerçek sunucu yok; istek atılmaz, bunu açıkça söyleriz.
+      console.info('Demo modu, gönderilmeyen geri bildirim:', body);
+      s.feedback = correct ? 'correct' : 'wrong';
+      el.feedbackStatus.textContent = 'Demo modu: geri bildirim alındı ama sunucuya gönderilmedi.';
+      renderHistory();
+      return;
+    }
+
+    el.feedbackStatus.textContent = 'Gönderiliyor…';
+    try {
+      const response = await fetch(CONFIG.feedbackUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      s.feedback = correct ? 'correct' : 'wrong';
+      if (state.sentence === s) el.feedbackStatus.textContent = 'Geri bildirim gönderildi. Teşekkürler.';
+      renderHistory();
+    } catch (err) {
+      // Gönderilemediyse butonları geri aç ki kullanıcı yeniden deneyebilsin.
+      if (state.sentence === s) {
+        el.feedbackStatus.textContent = 'Geri bildirim gönderilemedi (' + err.message + '). Tekrar deneyin.';
+        el.correctBtn.disabled = false;
+        el.wrongBtn.disabled = false;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Olay bağlama
+  // ------------------------------------------------------------------
+  el.cameraBtn.addEventListener('click', () => {
+    if (state.cameraOn) stopCamera();
+    else startCamera();
+  });
+
+  el.speakBtn.addEventListener('click', () => {
+    if (!state.sentence) return;
+    const wasMuted = state.muted;
+    state.muted = false; // "Tekrar oku" açık bir istek; ses kapalı olsa da oku
+    speak(state.sentence.text, state.sentence.tone);
+    state.muted = wasMuted;
+  });
+
+  el.muteBtn.addEventListener('click', () => {
+    state.muted = !state.muted;
+    el.muteBtn.textContent = state.muted ? 'Ses: Kapalı' : 'Ses: Açık';
+    el.muteBtn.setAttribute('aria-pressed', String(state.muted));
+    if (state.muted && window.speechSynthesis) window.speechSynthesis.cancel();
+  });
+
+  el.correctBtn.addEventListener('click', () => sendFeedback(true));
+
+  el.wrongBtn.addEventListener('click', () => {
+    if (!state.sentence) return;
+    el.correctionForm.hidden = false;
+    el.correctionInput.value = state.sentence.text;
+    el.correctionInput.focus();
+    el.correctionInput.select();
+  });
+
+  el.correctionCancel.addEventListener('click', closeCorrectionForm);
+
+  el.correctionForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    sendFeedback(false, el.correctionInput.value);
+  });
+
+  el.clearBtn.addEventListener('click', () => {
+    // Sunucuda biriken işaret dizisi de silinsin (sözleşmedeki "reset" mesajı).
+    const s = state.socket;
+    if (s && s.readyState === 1) s.send(JSON.stringify({ type: 'reset' }));
+    state.sentence = null;
+    state.history = [];
+    resetSequence();
+    renderSentence();
+    renderHistory();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+  });
+
+  window.addEventListener('beforeunload', () => {
+    if (state.cameraOn) stopCamera();
+  });
+
+  // ------------------------------------------------------------------
+  // Başlangıç
+  // ------------------------------------------------------------------
+  showModeBanner();
+  renderSequence();
+  renderSentence();
+  renderHistory();
+  loadVoices();
+  if (window.speechSynthesis) {
+    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+  }
+})();

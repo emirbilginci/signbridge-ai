@@ -1,0 +1,172 @@
+// Çalıştırma (frontend/ klasöründe):  node --test tests/logic.test.js
+// Ek paket gerekmez; Node'un kendi test aracı kullanılır.
+const test = require('node:test');
+const assert = require('node:assert');
+const L = require('../logic.js');
+const MockSocket = require('../mock.js');
+const VOCABULARY = require('../vocabulary.js');
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('prediction mesajı çözülür', () => {
+  const r = L.parseMessage('{"type":"prediction","gloss":"YARDIM","confidence":0.91}');
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(r.msg, { type: 'prediction', gloss: 'YARDIM', confidence: 0.91, stub: false });
+});
+
+test('"stub": true olan mesajlar sahte tahmin olarak işaretlenir', () => {
+  const p = L.parseMessage('{"type":"prediction","gloss":"YARDIM","confidence":0.91,"stub":true}');
+  assert.strictEqual(p.msg.stub, true);
+  const s = L.parseMessage(
+    JSON.stringify({ type: 'sentence', id: 'a', glosses: ['SU'], text: 'Su.', tone: 'normal', stub: true })
+  );
+  assert.strictEqual(s.msg.stub, true);
+  const real = L.parseMessage(JSON.stringify({ type: 'sentence', id: 'a', glosses: ['SU'], text: 'Su.', tone: 'normal' }));
+  assert.strictEqual(real.msg.stub, false);
+});
+
+test('sentence mesajı çözülür, bilinmeyen ton normal olur', () => {
+  const r = L.parseMessage(
+    JSON.stringify({ type: 'sentence', id: 'abc123', glosses: ['BEN', 'YARDIM', 'ISTEMEK'], text: 'Yardım istiyorum.', tone: 'acil' })
+  );
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.msg.tone, 'acil');
+
+  const r2 = L.parseMessage(JSON.stringify({ type: 'sentence', id: 'x', glosses: [], text: 'Merhaba.', tone: 'sevinçli' }));
+  assert.strictEqual(r2.msg.tone, 'normal');
+});
+
+test('bozuk mesajlar reddedilir', () => {
+  assert.strictEqual(L.parseMessage('bu json değil').ok, false);
+  assert.strictEqual(L.parseMessage('null').ok, false);
+  assert.strictEqual(L.parseMessage('{"type":"prediction","gloss":"","confidence":0.5}').ok, false);
+  assert.strictEqual(L.parseMessage('{"type":"prediction","gloss":"EV","confidence":"0.5"}').ok, false);
+  assert.strictEqual(L.parseMessage('{"type":"prediction","gloss":"EV","confidence":1.5}').ok, false);
+  assert.strictEqual(L.parseMessage('{"type":"sentence","id":"a","glosses":"BEN","text":"x"}').ok, false);
+  assert.strictEqual(L.parseMessage('{"type":"sentence","glosses":[],"text":"x"}').ok, false);
+  assert.strictEqual(L.parseMessage('{"type":"baska"}').ok, false);
+});
+
+test('aynı işaret art arda gelirse elenmez, her biri diziye eklenir', () => {
+  let seq = [];
+  seq = L.addGloss(seq, 'BEN', 0.7);
+  seq = L.addGloss(seq, 'BEN', 0.9);
+  seq = L.addGloss(seq, 'YARDIM', 0.6);
+  assert.deepStrictEqual(seq, [
+    { gloss: 'BEN', confidence: 0.7 },
+    { gloss: 'BEN', confidence: 0.9 },
+    { gloss: 'YARDIM', confidence: 0.6 },
+  ]);
+});
+
+test('cümle gelince dizi sunucunun listesiyle değişir, bilinen güvenler korunur', () => {
+  const previous = [{ gloss: 'BEN', confidence: 0.9 }, { gloss: 'YARDIM', confidence: 0.6 }];
+  assert.deepStrictEqual(L.sequenceFromSentence(['BEN', 'YARDIM', 'ISTEMEK'], previous), [
+    { gloss: 'BEN', confidence: 0.9 },
+    { gloss: 'YARDIM', confidence: 0.6 },
+    { gloss: 'ISTEMEK', confidence: null },
+  ]);
+  // Tekrarlanan işaretlerde güven sıraya göre eşlenir.
+  const repeated = [{ gloss: 'EVET', confidence: 0.8 }, { gloss: 'EVET', confidence: 0.6 }];
+  assert.deepStrictEqual(L.sequenceFromSentence(['EVET', 'EVET'], repeated), repeated);
+});
+
+test('/vocabulary yanıtı id -> Türkçe yazım eşlemesine çevrilir', () => {
+  const list = [{ id: 'AGRI', turkce: 'Ağrı', ton: 'normal' }, { id: 'YARDIM', turkce: 'Yardım', ton: 'acil' }];
+  assert.deepStrictEqual(L.vocabularyFromList(list), { AGRI: 'Ağrı', YARDIM: 'Yardım' });
+  assert.strictEqual(L.vocabularyFromList([]), null);
+  assert.strictEqual(L.vocabularyFromList({ AGRI: 'Ağrı' }), null);
+  assert.strictEqual(L.vocabularyFromList([{ id: 'AGRI' }]), null);
+});
+
+test('kare boyutu kameranın en-boy oranını korur', () => {
+  assert.deepStrictEqual(L.frameSize(640, 480, 640), { width: 640, height: 480 });
+  assert.deepStrictEqual(L.frameSize(1280, 720, 640), { width: 640, height: 360 });
+  assert.deepStrictEqual(L.frameSize(320, 240, 640), { width: 320, height: 240 });
+  assert.strictEqual(L.frameSize(0, 0, 640), null);
+});
+
+test('id ekranda Türkçe yazımıyla gösterilir', () => {
+  assert.strictEqual(L.displayLabel('ISTEMEK', VOCABULARY), 'İstemek');
+  assert.strictEqual(L.displayLabel('AGRI', VOCABULARY), 'Ağrı');
+  assert.strictEqual(L.displayLabel('YARALI', VOCABULARY), 'Yaralı');
+  assert.strictEqual(L.displayLabel('COCUK', VOCABULARY), 'Çocuk');
+  assert.strictEqual(L.displayLabel('LISTEDE_YOK', VOCABULARY), 'LISTEDE_YOK');
+});
+
+test('vocabulary.js, ml/vocabulary.csv ile aynı', (t) => {
+  const csvPath = path.join(__dirname, '..', '..', 'ml', 'vocabulary.csv');
+  if (!fs.existsSync(csvPath)) return t.skip('ml/vocabulary.csv bulunamadı');
+  const lines = fs.readFileSync(csvPath, 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+  const header = lines[0].split(',');
+  const idCol = header.indexOf('id');
+  const trCol = header.indexOf('turkce');
+  const fromCsv = {};
+  lines.slice(1).forEach((line) => {
+    const cells = line.split(',');
+    fromCsv[cells[idCol]] = cells[trCol];
+  });
+  assert.deepStrictEqual({ ...VOCABULARY }, fromCsv);
+});
+
+test('sahte sunucunun işaretleri kelime listesinde var', () => {
+  MockSocket.SCENARIOS.forEach((s) => {
+    s.glosses.forEach((g) => assert.ok(g in VOCABULARY, g + ' listede yok'));
+    assert.strictEqual(s.glosses.length, s.confidences.length);
+  });
+});
+
+test('güven yüzdesi ve ton ayarları', () => {
+  assert.strictEqual(L.formatConfidence(0.91), '%91');
+  assert.ok(L.toneSettings('acil').rate > L.toneSettings('normal').rate);
+  assert.ok(L.toneSettings('soru').pitch > L.toneSettings('normal').pitch);
+  assert.strictEqual(L.toneSettings('yok-böyle-ton').label, 'NORMAL');
+});
+
+test('geri bildirim gövdesi sözleşmeye uyar', () => {
+  assert.deepStrictEqual(L.buildFeedback('abc123', true), { id: 'abc123', correct: true });
+  assert.deepStrictEqual(L.buildFeedback('abc123', false, '  Doktor istiyorum.  '), {
+    id: 'abc123',
+    correct: false,
+    corrected_text: 'Doktor istiyorum.',
+  });
+});
+
+test('Türkçe ses seçimi ve mod', () => {
+  assert.strictEqual(L.pickTurkishVoice([{ lang: 'en-US' }, { lang: 'tr-TR', name: 'T' }]).name, 'T');
+  assert.strictEqual(L.pickTurkishVoice([{ lang: 'en-US' }]), null);
+  assert.strictEqual(L.getMode(''), 'mock');
+  assert.strictEqual(L.getMode('?mode=live'), 'live');
+  assert.strictEqual(L.getMode('?x=1&mode=live'), 'live');
+  assert.strictEqual(L.getMode('?mode=baska'), 'mock');
+});
+
+test('sahte sunucu: kare gelmeden mesaj üretmez, gelince sırayla üretir', async () => {
+  const fast = { stepMs: 20, sentenceDelayMs: 20, pauseMs: 20, idleMs: 60, tickMs: 5, openMs: 5 };
+  const socket = new MockSocket(fast);
+  const messages = [];
+  let opened = false;
+  socket.onopen = () => { opened = true; };
+  socket.onmessage = (e) => messages.push(L.parseMessage(e.data));
+
+  await new Promise((r) => setTimeout(r, 150));
+  assert.strictEqual(opened, true);
+  assert.strictEqual(messages.length, 0, 'kamera kapalıyken mesaj gelmemeli');
+
+  const feeder = setInterval(() => socket.send(new Uint8Array(1)), 10); // kare = ikili veri
+  await new Promise((r) => setTimeout(r, 600));
+  clearInterval(feeder);
+  socket.close();
+
+  assert.ok(messages.every((m) => m.ok), 'tüm sahte mesajlar sözleşmeye uymalı');
+  const types = messages.map((m) => m.msg.type);
+  assert.deepStrictEqual(types.slice(0, 4), ['prediction', 'prediction', 'prediction', 'sentence']);
+  const first = messages[3].msg;
+  assert.deepStrictEqual(first.glosses, messages.slice(0, 3).map((m) => m.msg.gloss));
+  const tones = messages.filter((m) => m.msg.type === 'sentence').map((m) => m.msg.tone);
+  assert.ok(tones.includes('acil') && tones.includes('soru') && tones.includes('normal'), 'üç ton da denenmeli');
+
+  const countAfterClose = messages.length;
+  await new Promise((r) => setTimeout(r, 100));
+  assert.strictEqual(messages.length, countAfterClose, 'kapandıktan sonra mesaj gelmemeli');
+});
