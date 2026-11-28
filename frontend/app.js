@@ -73,9 +73,10 @@
     emergencyCancel: $('emergency-cancel'),
     emergencyNow: $('emergency-now'),
     emergencyClose: $('emergency-close'),
+    emergencyCount: $('emergency-count'),
   };
 
-  const EMPTY_SUBTITLE = 'Cümle tamamlanınca burada görünecek.';
+  const EMPTY_SUBTITLE = 'Kamerayı başlatın ve işaret yapın. Cümle burada görünür.';
 
   const state = {
     cameraOn: false,
@@ -108,13 +109,13 @@
   function showModeBanner() {
     if (MODE === 'mock') {
       el.modeBanner.dataset.mode = 'mock';
-      el.modeBanner.textContent = 'DEMO VERİSİ — model bağlı değil, işaretler örnek';
+      el.modeBanner.textContent = 'Demo verisi: model bağlı değil, işaretler örnek';
     } else if (state.stub) {
       el.modeBanner.dataset.mode = 'stub';
-      el.modeBanner.textContent = '⚠ SAHTE TAHMİN MODU — model eğitilmedi, işaretler gerçek tanıma değil';
+      el.modeBanner.textContent = '⚠ Sahte tahmin modu: model yüklü değil, işaretler gerçek tanıma değil';
     } else {
       el.modeBanner.dataset.mode = 'live';
-      el.modeBanner.textContent = 'CANLI — ' + CONFIG.wsUrl;
+      el.modeBanner.textContent = 'Canlı tanıma';
     }
   }
 
@@ -462,9 +463,16 @@
   }
 
   function feedbackLabel(feedback) {
-    if (feedback === 'correct') return ' · ✓ doğru işaretlendi';
-    if (feedback === 'wrong') return ' · ✗ yanlış işaretlendi';
+    if (feedback === 'correct') return '✓ doğru işaretlendi';
+    if (feedback === 'wrong') return '✗ yanlış işaretlendi';
     return '';
+  }
+
+  function span(className, text) {
+    const node = document.createElement('span');
+    node.className = className;
+    node.textContent = text;
+    return node;
   }
 
   function renderHistory() {
@@ -477,8 +485,10 @@
       text.textContent = s.text;
       const meta = document.createElement('div');
       meta.className = 'history-meta';
-      meta.textContent =
-        L.toneSettings(s.tone).label + ' · ' + s.glosses.map(label).join(' → ') + feedbackLabel(s.feedback);
+      // Ton etiketi, işaretler (yapıldıkları sırayla) ve varsa geri bildirim.
+      if (s.tone !== 'normal') meta.appendChild(span('history-tag', L.toneSettings(s.tone).label));
+      meta.appendChild(span('history-signs', s.glosses.map(label).join(' → ')));
+      if (s.feedback) meta.appendChild(span('history-feedback', feedbackLabel(s.feedback)));
       li.appendChild(text);
       li.appendChild(meta);
       el.historyList.appendChild(li);
@@ -662,6 +672,12 @@
     el.emergencyCancel.hidden = buttons !== 'countdown';
     el.emergencyNow.hidden = buttons !== 'countdown';
     el.emergencyClose.hidden = buttons !== 'close';
+    // Görünüm: geri sayım ve gönderim ekranı tam kırmızı; sonuç ve bilgi sade kutu.
+    const kind =
+      buttons === 'countdown' ? 'countdown' : buttons === 'none' ? 'sending' : rows.length > 0 ? 'result' : 'info';
+    el.emergencyPanel.dataset.kind = kind;
+    el.emergencyCount.hidden = kind !== 'countdown';
+    el.emergencyCount.textContent = kind === 'countdown' ? String(emergency.secondsLeft) : '';
   }
 
   function simulatedRow() {
@@ -693,7 +709,7 @@
       showEmergency(
         'ACİL işareti algılandı ama kayıtlı acil kişi yok.',
         [],
-        'Soldaki "Acil durum kişileri" bölümüne numara ekleyin.',
+        '"Acil durum kişileri" bölümüne numara ekleyin.',
         'close'
       );
       return;
@@ -720,7 +736,7 @@
     const rows = contacts.phones.map((p) => emergencyRow(L.maskPhone(p), 'waiting', 'bekliyor'));
     rows.push(emergencyRow('112 Acil Çağrı', 'simulated', 'simülasyon'));
     showEmergency(
-      'ACİL işareti algılandı. ' + emergency.secondsLeft + ' sn içinde SMS gönderilecek.',
+      'ACİL işareti algılandı. ' + emergency.secondsLeft + ' saniye içinde SMS gönderilecek.',
       rows,
       contacts.shareLocation ? 'Konum eklenecek.' : 'Konum eklenmeyecek.',
       'countdown'
