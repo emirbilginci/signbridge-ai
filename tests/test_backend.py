@@ -97,8 +97,8 @@ def test_segmenter_too_short_movement_is_discarded():
 
 
 def test_segmenter_overlong_movement_is_discarded_until_hands_drop():
-    # 7 sn boyunca el yukarıda: bir kez atılır, eller inmeden yeni işaret başlamaz.
-    events = feed(SignSegmenter(), [(True, 7.0), (False, 0.5), (True, 1.0), (False, 2.0)])
+    # 14 sn boyunca el yukarıda (sınır 12 sn): bir kez atılır, eller inmeden yeni işaret başlamaz.
+    events = feed(SignSegmenter(), [(True, 14.0), (False, 0.5), (True, 1.0), (False, 2.0)])
     assert events == [SIGN_DISCARD, SIGN_END, SENTENCE_END]
 
 
@@ -123,6 +123,12 @@ def test_tone_priority_and_turkish_lower():
     assert tone_for(["NEREDE", "YANGIN"]) == "acil"
     assert tone_for(["SU"]) == "normal"
     assert tr_lower("İlaç") == "ilaç" and tr_lower("ISI") == "ısı"
+
+
+def test_whole_sentence_class_uses_its_own_text():
+    assert build_sentence(["CUMLE_01"]) == ("Yardıma ihtiyacım var.", "acil")
+    assert build_sentence(["CUMLE_10"]) == ("Hastane nerede?", "soru")
+    assert build_sentence(["MERHABA", "CUMLE_08"])[0] == "Merhaba Hamileyim."
 
 
 def test_sentence_joins_fingerspelled_letters():

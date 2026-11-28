@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import numpy as np
 
-N_FRAMES = 24
+N_FRAMES = 48  # cümleler birkaç saniye sürdüğü için 24 yerine 48; kelimelerde sonuç değişmedi
+_REFERENCE_FRAMES = 24  # uzaklık ölçeği bu kare sayısına göre sabit tutulur (eşikler değişmesin)
 ARM_POINTS = [11, 12, 13, 14, 15, 16]  # omuzlar, dirsekler, bilekler
 L_SHOULDER, R_SHOULDER = 11, 12
 FEATURE_DIM = len(ARM_POINTS) * 2 + 21 * 2 + 21 * 2 + 2  # 98
@@ -65,7 +66,7 @@ def frame_features(pose: np.ndarray, lh: np.ndarray, rh: np.ndarray, size) -> np
     return np.concatenate(parts, axis=1).astype(np.float32)
 
 
-def resample(seq: np.ndarray, n: int = N_FRAMES) -> np.ndarray:
+def resample(seq: np.ndarray, n: int) -> np.ndarray:
     """(T, D) diziyi doğrusal aradeğerlemeyle (n, D) yapar."""
     t = len(seq)
     if t == 1:
@@ -78,8 +79,13 @@ def resample(seq: np.ndarray, n: int = N_FRAMES) -> np.ndarray:
 
 
 def segment_features(segment: dict[str, np.ndarray], size) -> np.ndarray:
-    """Bir tekrarın ham landmark'ları -> (N_FRAMES, FEATURE_DIM)."""
-    return resample(frame_features(segment["pose"], segment["lh"], segment["rh"], size))
+    """Bir tekrarın ham landmark'ları -> (N_FRAMES, FEATURE_DIM).
+
+    Sonuç, kare sayısı artınca uzaklıklar büyümesin diye ölçeklenir; böylece
+    tanınmama eşiği ve güven hesabı N_FRAMES değişse de aynı anlama gelir.
+    """
+    feats = resample(frame_features(segment["pose"], segment["lh"], segment["rh"], size), N_FRAMES)
+    return feats * np.float32(np.sqrt(_REFERENCE_FRAMES / N_FRAMES))
 
 
 def mirror_segment(segment: dict[str, np.ndarray]) -> dict[str, np.ndarray]:

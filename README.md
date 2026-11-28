@@ -21,6 +21,7 @@ yapmaz; bu, uzun vadeli hedeftir.
 | `ml/` | Landmark çıkarımı, veri çoğaltma, model eğitimi ve ölçüm |
 | `backend/` | FastAPI sunucusu, cümle katmanı, geri bildirim kayıtları |
 | `tests/` | Backend testleri |
+| `annotations/` | K1–K2 karşılaştırma kayıtları |
 | `frontend/` | Kamera arayüzü, altyazı, sesli okuma |
 | `data/` | Videolar ve landmark dosyaları (depoya gönderilmez) |
 | `docs/` | Sunum ve belgeler |
@@ -117,13 +118,21 @@ Hangi işaretlerin birbirine karıştığını gösterir. En az iki kişinin kay
 varsa "kişi dışarıda" ölçümünü de yapar; başka kişilerdeki başarıyı gösteren
 tek ölçüm budur.
 
+## Referans videolarla karşılaştırma (K2)
+
+Takım kayıtları (K1), internetten alınan referans videolarla (K2) iki yoldan
+karşılaştırılır: iskelet hareketlerinin sayısal benzerliği
+(`python ml/compare_k2.py`) ve görsel inceleme. Düzen ve sınırlar
+`docs/k2-karsilastirma.md` içinde. K2 videoları eğitimde kullanılmaz ve bu
+depoda yer almaz. Bu karşılaştırma uzman doğrulaması değildir.
+
 ### Mevcut ölçüm (28 Kasım 2026)
 
 20 işaret (11 harf, 9 kelime), 1 kişi, 123 tekrar.
 
 | Ölçüm | Sonuç |
 |---|---|
-| Tekrar dışarıda, aynı kişi | 120/123 doğru |
+| Tekrar dışarıda, aynı kişi | 121/123 doğru |
 | Videolar canlı akış gibi oynatıldığında, hiç görülmemiş 40 tekrar | 40/40 doğru; 32'si güven eşiğini geçti, yanlış gösterilen yok |
 | Başka kişi | ölçülmedi |
 | Web kamerasıyla gerçek kullanım | ölçülmedi |

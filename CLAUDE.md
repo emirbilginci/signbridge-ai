@@ -16,8 +16,16 @@ TİD işaretlerini kameradan tanıyıp Türkçe cümleye çeviren hackathon prot
   test setine girmez.
 - Tanıyıcı: en yakın şablon (sinir ağı yok). İşaret başına 5-10 tekrarla
   çalışması için seçildi. Daha çok kişi ve tekrar gelince yeniden değerlendirilir.
-- Kelime listesi (`ml/vocabulary.csv`) 68 işaret: 50 afet kelimesi, 7
-  selamlaşma, 11 harf (A-İ). Kaydı olanlar: 11 harf ve 9 kelime.
+- Kapsam (28 Kasım akşamı kararı): 50 kelime + 10 cümle; çekim sırası
+  `docs/cekim-listesi.md` içinde (taslak, K1'in gözden geçirmesi bekleniyor).
+- Cümleler bütün olarak tanınır: her cümle `CUMLE_01`…`CUMLE_10` kimliğiyle
+  tek bir sınıftır (grup = cumle), kelimelerle aynı tanıyıcıdan geçer. Bu,
+  sürekli işaret dili çevirisi değildir; sistem başka cümle kuramaz.
+- K1 = takımın özgün kayıtları. K2 = internetten alınan referans videolar;
+  yalnızca karşılaştırma içindir, `data/k2_landmarks/` altında durur ve
+  eğitime GİRMEZ. Düzen: `docs/k2-karsilastirma.md`.
+- Kelime listesi (`ml/vocabulary.csv`) 84 satır: 56 afet/sağlık kelimesi, 7
+  selamlaşma, 11 harf (A-İ), 10 cümle. Kaydı olanlar: 11 harf ve 9 kelime.
 
 ## Kurallar
 - Büyük değişiklikten, silmeden ve mimari değişiminden önce ne yapılacağını
@@ -79,7 +87,8 @@ HTTP
 - Landmark çıkarımı: `python ml/extract_landmarks.py`
 - Tanıyıcıyı kurma: `python ml/train.py` → `models/sign_templates.npz`
 - Kayıt sayfası: sunucu açıkken `http://localhost:8000/kayit`
-- Ölçüm: `python ml/evaluate.py`
+- Ölçüm: `python ml/evaluate.py` (precision, recall, F1; karışıklık matrisi `data/kontrol/`)
+- K2 karşılaştırma: `python ml/compare_k2.py` → `annotations/k2_sayisal.csv`
 - `ml/features.py` hem eğitimde hem canlı tanımada kullanılır; değiştirince
   `ml/train.py` yeniden çalıştırılmalı, yoksa eski şablonlar yeni özellikle uyuşmaz.
 - `ml/landmarks.py` hem video işleme hem canlı sunucu tarafından kullanılır;

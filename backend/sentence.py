@@ -63,13 +63,18 @@ def fallback_text(glosses: list[str]) -> str:
 
     Art arda gelen harfler (parmak alfabesi) tek kelime olarak birleştirilir:
     HARF_A, HARF_B, HARF_C -> "ABC".
+
+    Bütün olarak tanınan cümleler (grup = cumle) kendi metinleriyle, olduğu gibi yazılır.
     """
     words: list[str] = []
     spelling = False
     for g in glosses:
         row = _by_id().get(g, {})
         word = row.get("turkce", g)
-        if row.get("grup") == "alfabe":
+        if row.get("grup") == "cumle":
+            words.append(word)
+            spelling = False
+        elif row.get("grup") == "alfabe":
             if spelling:
                 words[-1] += word
             else:

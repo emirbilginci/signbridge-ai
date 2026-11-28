@@ -11,7 +11,9 @@ Ne yapar
 Dosya adı kuralı
 ----------------
   data/raw/takim/YARDIM_ayse.mp4   -> işaret: YARDIM, kişi: ayse
-  data/raw/sozluk/YARDIM.mp4       -> işaret: YARDIM, kişi: sozluk
+  data/raw/sozluk/YARDIM.mp4       -> işaret: YARDIM, K2 referansı; data/k2_landmarks/ altına
+                                      yazılır ve tanıyıcının eğitimine girmez
+  data/raw/takim/CUMLE_01_ayse.mp4 -> bütün olarak tanınacak cümle (ml/vocabulary.csv, grup = cumle)
   data/raw/takim/BOS_ayse.mp4      -> "işaret yok" sınıfı; 2 saniyelik parçalara bölünür
 İşaret adı ml/vocabulary.csv içindeki id sütunuyla aynı olmalıdır.
 
@@ -49,7 +51,8 @@ sys.path.insert(0, str(ROOT))  # "python ml/extract_landmarks.py" ile de çalı�
 from ml.landmarks import MODEL_PATH, HolisticExtractor, hands_active  # noqa: E402
 
 RAW_DIRS = {"takim": ROOT / "data" / "raw" / "takim", "sozluk": ROOT / "data" / "raw" / "sozluk"}
-OUT_DIR = ROOT / "data" / "landmarks"
+OUT_DIR = ROOT / "data" / "landmarks"          # K1 ve takım: tanıyıcının şablonları buradan kurulur
+K2_OUT_DIR = ROOT / "data" / "k2_landmarks"    # K2 referans: yalnızca karşılaştırma içindir, eğitime GİRMEZ
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".avi", ".webm", ".mkv"}
 BOS_LABEL = "BOS"  # "işaret yok" sınıfının etiketi
 # Videodaki döndürme bilgisi (derece) -> uygulanacak OpenCV döndürmesi
@@ -145,7 +148,7 @@ def parse_name(path: Path, source: str) -> tuple[str, str]:
 
 def process(path: Path, source: str, args) -> None:
     label, person = parse_name(path, source)
-    out_dir = OUT_DIR / label
+    out_dir = (K2_OUT_DIR if source == "sozluk" else OUT_DIR) / label
     if not args.force and list(out_dir.glob(f"{person}_*.npz")):
         print(f"  atlandı (zaten işlenmiş): {path.name}")
         return
@@ -157,7 +160,8 @@ def process(path: Path, source: str, args) -> None:
     else:
         active = hands_active(data["pose"], size[0] / size[1], args.rest_level)
         segments = find_segments(active, fps, args.min_gap, args.min_len, args.pad)
-        segments = drop_scale_outliers(segments, data["pose"])
+        if source != "sozluk":
+            segments = drop_scale_outliers(segments, data["pose"])
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob(f"{person}_*.npz"):

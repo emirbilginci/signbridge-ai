@@ -35,12 +35,12 @@ class SignSegmenter:
     min_len      : bundan kısa hareketler işaret sayılmaz (sn)
     min_gap      : eller bu kadar süre aşağıda kalırsa işaret bitmiş sayılır (sn)
     sentence_gap : son işaretten sonra bu kadar beklenirse cümle bitmiş sayılır (sn)
-    max_len      : eller bundan uzun süre yukarıda kalırsa bu bir işaret değildir
+    max_len      : eller bundan uzun süre yukarıda kalırsa bu bir işaret ya da cümle değildir
                    (kişi elini çenesine dayamış, masaya koymuş olabilir); hareket
                    atılır ve eller inene kadar yeni işaret başlatılmaz (sn)
     """
 
-    def __init__(self, min_len: float = 0.3, min_gap: float = 0.3, sentence_gap: float = 1.2, max_len: float = 5.0) -> None:
+    def __init__(self, min_len: float = 0.3, min_gap: float = 0.3, sentence_gap: float = 1.2, max_len: float = 12.0) -> None:
         self.min_len, self.min_gap, self.sentence_gap, self.max_len = min_len, min_gap, sentence_gap, max_len
         self.reset()
 
