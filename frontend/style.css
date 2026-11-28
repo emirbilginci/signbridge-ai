@@ -242,3 +242,23 @@ textarea {
 @media (prefers-reduced-motion: no-preference) {
   .subtitle-panel { transition: background-color 0.2s, border-color 0.2s; }
 }
+
+/* ---------- Kadraj uyarısı ---------- */
+.framing-warning {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--urgent-bg);
+  border: 1px solid var(--urgent);
+  color: var(--urgent);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+/* ---------- SMS butonu ---------- */
+.btn-sms {
+  background: #1a4a2e;
+  color: #4ade80;
+  border: 1px solid #4ade80;
+}
+.btn-sms:hover:not(:disabled) { background: #2a6a40; }

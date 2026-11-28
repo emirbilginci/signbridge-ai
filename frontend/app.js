@@ -56,6 +56,9 @@
     historyList: $('history-list'),
     historyEmpty: $('history-empty'),
     clearBtn: $('clear-btn'),
+    framingWarning: $('framing-warning'),
+    smsBtn: $('sms-btn'),
+    smsStatus: $('sms-status'),
   };
 
   const EMPTY_SUBTITLE = 'Cümle tamamlanınca burada görünecek.';
@@ -325,10 +328,29 @@
   // ------------------------------------------------------------------
   // Gelen mesajlar
   // ------------------------------------------------------------------
+  // Kadraj uyarısı: sunucu too_close / no_person gönderince kırmızı bant göster.
+  const FRAMING_MESSAGES = {
+    too_close: 'Geri çekilin — belinize kadar görünün',
+    no_person: 'Kamera görüntüsünde kimse yok',
+  };
+
+  function updateFramingWarning(framing) {
+    if (framing === 'ok') {
+      el.framingWarning.hidden = true;
+    } else {
+      el.framingWarning.textContent = '⚠ ' + (FRAMING_MESSAGES[framing] || framing);
+      el.framingWarning.hidden = false;
+    }
+  }
+
   function handleMessage(raw) {
     const result = L.parseMessage(raw);
     if (!result.ok) {
       console.warn('Sözleşmeye uymayan mesaj atlandı:', result.error, raw);
+      return;
+    }
+    if (result.msg.type === 'status') {
+      updateFramingWarning(result.msg.framing);
       return;
     }
     setStub(result.msg.stub);
@@ -405,9 +427,11 @@
       el.subtitle.textContent = EMPTY_SUBTITLE;
       el.toneBadge.hidden = true;
       el.speakBtn.disabled = true;
+      el.smsBtn.disabled = true;
       el.correctBtn.disabled = true;
       el.wrongBtn.disabled = true;
       el.feedbackStatus.textContent = '';
+      el.smsStatus.hidden = true;
       return;
     }
     const tone = L.toneSettings(s.tone);
@@ -417,9 +441,11 @@
     el.toneBadge.dataset.tone = s.tone;
     el.toneBadge.textContent = tone.icon + ' ' + tone.label;
     el.speakBtn.disabled = false;
+    el.smsBtn.disabled = false;
     el.correctBtn.disabled = s.feedback !== null;
     el.wrongBtn.disabled = s.feedback !== null;
     el.feedbackStatus.textContent = '';
+    el.smsStatus.hidden = true;
   }
 
   function feedbackLabel(feedback) {
@@ -530,6 +556,34 @@
   }
 
   // ------------------------------------------------------------------
+  // SMS gönderme
+  // ------------------------------------------------------------------
+  async function sendSms() {
+    const s = state.sentence;
+    if (!s) return;
+    el.smsBtn.disabled = true;
+    el.smsStatus.textContent = 'Gönderiliyor…';
+    el.smsStatus.hidden = false;
+    try {
+      const response = await fetch('http://localhost:8000/sms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: s.text, tone: s.tone }),
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      if (data.ok) {
+        el.smsStatus.textContent = 'SMS gönderildi: ' + (data.to || '');
+      } else {
+        throw new Error(data.detail || 'bilinmeyen hata');
+      }
+    } catch (err) {
+      el.smsStatus.textContent = 'SMS gönderilemedi: ' + err.message;
+      el.smsBtn.disabled = false;
+    }
+  }
+
+  // ------------------------------------------------------------------
   // Olay bağlama
   // ------------------------------------------------------------------
   el.cameraBtn.addEventListener('click', () => {
@@ -562,6 +616,7 @@
     el.correctionInput.select();
   });
 
+  el.smsBtn.addEventListener('click', sendSms);
   el.correctionCancel.addEventListener('click', closeCorrectionForm);
 
   el.correctionForm.addEventListener('submit', (event) => {

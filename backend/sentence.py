@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import csv
 import json
+import os
+import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
@@ -49,12 +51,50 @@ def tone_for(glosses: list[str]) -> str:
     return max(tones, key=lambda t: TONE_PRIORITY.get(t, 0), default="normal")
 
 
+def _claude_sentence(glosses: list[str]) -> str | None:
+    """ANTHROPIC_API_KEY varsa Claude ile doğal Türkçe cümle üretir.
+
+    Senaryo tablosunda eşleşme yoksa çağrılır. API yoksa veya hata olursa None döner.
+    """
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not api_key:
+        return None
+    words = [_by_id().get(g, {}).get("turkce", g) for g in glosses]
+    prompt = (
+        "Aşağıdaki Türk işaret dili sözcükleri afet veya kriz anında bir kişi tarafından işaretlendi. "
+        "Bu sözcüklerden kısa, doğal ve anlaşılır bir Türkçe cümle yaz. "
+        "Sadece cümleyi yaz, başka şey ekleme.\n\nSözcükler: " + ", ".join(words)
+    )
+    payload = json.dumps({
+        "model": "claude-sonnet-5-5",
+        "max_tokens": 128,
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode()
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=payload,
+        headers={
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read())
+        return data["content"][0]["text"].strip()
+    except Exception:
+        return None
+
+
 def build_sentence(glosses: list[str]) -> tuple[str, str]:
     """(Türkçe cümle, ton) döndürür."""
     tone = tone_for(glosses)
     text = _scenarios().get(tuple(glosses))
     if text is None:
-        text = fallback_text(glosses)
+        # Önce Claude ile dene (API key varsa); olmazsa yerel birleştirme.
+        text = _claude_sentence(glosses) or fallback_text(glosses)
     return text, tone
 
 

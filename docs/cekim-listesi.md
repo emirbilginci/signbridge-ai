@@ -36,36 +36,37 @@ Her cümle 6–8 kez. Bunlar bütün olarak tanınır; sistem başka cümle kura
 
 ## B. Kelimeler (50)
 
-Evet ve Hayır 28 Kasım'da çekildi; kalan 48 kelime aşağıdaki sırayla.
+28 Kasım'da çekilen 20 işaretin (11 harf, Merhaba, Günaydın, Akşam, Gece,
+Evet, Hayır, Lütfen, Teşekkür, Özür) hiçbiri bu listede yok; 50 kelimenin
+hepsi yeni çekilecek.
 
 | Sıra | Kimlik | Türkçe | Sıra | Kimlik | Türkçe |
 |---|---|---|---|---|---|
-| 1 | BEN | Ben | 25 | YANGIN | Yangın |
-| 2 | SEN | Sen | 26 | SEL | Sel |
-| 3 | AILE | Aile | 27 | ENKAZ | Enkaz |
-| 4 | ANNE | Anne | 28 | TEHLIKE | Tehlike |
-| 5 | BABA | Baba | 29 | KAYIP | Kayıp |
-| 6 | COCUK | Çocuk | 30 | GUVENLI | Güvenli |
-| 7 | NEREDE | Nerede | 31 | CIKIS | Çıkış |
-| 8 | NE | Ne | 32 | YARALI | Yaralı |
-| 9 | KIM | Kim | 33 | AGRI | Ağrı |
-| 10 | VAR | Var | 34 | KAN | Kan |
-| 11 | YOK | Yok | 35 | NEFES | Nefes |
-| 12 | TAMAM | Tamam | 36 | HASTA | Hasta |
-| 13 | ISTEMEK | İstemek | 37 | ILAC | İlaç |
-| 14 | YARDIM | Yardım | 38 | DOKTOR | Doktor |
-| 15 | IHTIYAC | İhtiyaç | 39 | HASTANE | Hastane |
-| 16 | GITMEK | Gitmek | 40 | AMBULANS | Ambulans |
-| 17 | GELMEK | Gelmek | 41 | DIYABET | Diyabet |
-| 18 | BEKLEMEK | Beklemek | 42 | INSULIN | İnsülin |
-| 19 | ARAMAK | Aramak | 43 | ALERJI | Alerji |
-| 20 | BILMEK | Bilmek | 44 | HAMILE | Hamile |
-| 21 | ANLAMAK | Anlamak | 45 | SAGIR | Sağır |
-| 22 | KORKMAK | Korkmak | 46 | POLIS | Polis |
-| 23 | ACIL | Acil | 47 | SU | Su |
-| 24 | DEPREM | Deprem | 48 | YEMEK | Yemek |
-
-Zaten çekilmiş olanlar: EVET, HAYIR. Toplam çekilecek kelime 48'dir.
+| 1 | BEN | Ben | 26 | SEL | Sel |
+| 2 | SEN | Sen | 27 | ENKAZ | Enkaz |
+| 3 | AILE | Aile | 28 | BINA | Bina |
+| 4 | ANNE | Anne | 29 | TEHLIKE | Tehlike |
+| 5 | BABA | Baba | 30 | KAYIP | Kayıp |
+| 6 | COCUK | Çocuk | 31 | GUVENLI | Güvenli |
+| 7 | NEREDE | Nerede | 32 | CIKIS | Çıkış |
+| 8 | NE | Ne | 33 | YARALI | Yaralı |
+| 9 | KIM | Kim | 34 | AGRI | Ağrı |
+| 10 | VAR | Var | 35 | KAN | Kan |
+| 11 | YOK | Yok | 36 | NEFES | Nefes |
+| 12 | TAMAM | Tamam | 37 | HASTA | Hasta |
+| 13 | ISTEMEK | İstemek | 38 | ILAC | İlaç |
+| 14 | YARDIM | Yardım | 39 | DOKTOR | Doktor |
+| 15 | IHTIYAC | İhtiyaç | 40 | HASTANE | Hastane |
+| 16 | GITMEK | Gitmek | 41 | AMBULANS | Ambulans |
+| 17 | GELMEK | Gelmek | 42 | DIYABET | Diyabet |
+| 18 | BEKLEMEK | Beklemek | 43 | INSULIN | İnsülin |
+| 19 | ARAMAK | Aramak | 44 | ALERJI | Alerji |
+| 20 | BILMEK | Bilmek | 45 | HAMILE | Hamile |
+| 21 | ANLAMAK | Anlamak | 46 | SAGIR | Sağır |
+| 22 | KORKMAK | Korkmak | 47 | POLIS | Polis |
+| 23 | ACIL | Acil | 48 | ITFAIYE | İtfaiye |
+| 24 | DEPREM | Deprem | 49 | SU | Su |
+| 25 | YANGIN | Yangın | 50 | YEMEK | Yemek |
 
 ## C. İşaret yok
 
@@ -74,5 +75,5 @@ gözlük düzeltme, telefona uzanma. `/kayit` sayfasında "İşaret yok" seçene
 
 ## Öncelik
 
-Süre yetmezse şu sırayla: cümleler (A), sonra kelimelerde 13–15 ve 23–45
+Süre yetmezse şu sırayla: cümleler (A), sonra kelimelerde 13–15 ve 23–46
 (cümlelerde ve afet senaryosunda geçenler), sonra kalanlar.

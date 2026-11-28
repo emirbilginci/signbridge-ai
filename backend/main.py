@@ -24,6 +24,9 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+import base64
+import urllib.request
+
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -122,6 +125,64 @@ class Feedback(BaseModel):
     id: str
     correct: bool
     corrected_text: str | None = None
+
+
+class SmsRequest(BaseModel):
+    text: str
+    tone: str = "normal"
+    to: str | None = None  # boşsa .env'deki SMS_TO kullanılır
+
+
+# SMS API ayarları — .env dosyasına koy, koda yazma:
+#   SMS_URL=https://smslogin.nac.com.tr:9588/sms/create
+#   SMS_AUTH=<base64 kullanıcı:şifre>
+#   SMS_SENDER=SIGNBRIDGE
+#   SMS_TO=+905XXXXXXXXX   (varsayılan alıcı; frontend'den override edilebilir)
+_SMS_URL = os.environ.get("SMS_URL", "")
+_SMS_AUTH = os.environ.get("SMS_AUTH", "")
+_SMS_SENDER = os.environ.get("SMS_SENDER", "SOLVELINE")
+_SMS_TO_DEFAULT = os.environ.get("SMS_TO", "")
+
+
+@app.post("/sms")
+def send_sms(body: SmsRequest) -> dict:
+    """SMS gönderir. SMS_URL ve SMS_AUTH env değişkenleri zorunlu."""
+    if not _SMS_URL or not _SMS_AUTH:
+        raise HTTPException(status_code=503, detail="SMS servisi yapılandırılmamış (SMS_URL / SMS_AUTH eksik).")
+    to = (body.to or _SMS_TO_DEFAULT).strip()
+    if not to:
+        raise HTTPException(status_code=400, detail="Alıcı numara gerekli (SMS_TO env veya 'to' alanı).")
+
+    # Acil cümlelere önek ekle
+    prefix = "[ACİL] " if body.tone == "acil" else ""
+    content = prefix + body.text + " — SIGNBRIDGE AI"
+
+    payload = json.dumps({
+        "type": 1,
+        "sendingType": 0,
+        "number": to,
+        "sender": _SMS_SENDER,
+        "title": "smsapi",
+        "content": content,
+        "encoding": 1,
+    }).encode()
+
+    req = urllib.request.Request(
+        _SMS_URL,
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Basic " + _SMS_AUTH,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            resp_body = resp.read()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"SMS API hatası: {exc}") from exc
+
+    return {"ok": True, "to": to, "response": resp_body.decode(errors="replace")}
 
 
 @app.post("/feedback")

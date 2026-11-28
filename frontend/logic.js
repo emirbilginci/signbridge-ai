@@ -45,6 +45,14 @@
       };
     }
 
+    if (msg.type === 'status') {
+      const framing = msg.framing;
+      if (framing !== 'ok' && framing !== 'too_close' && framing !== 'no_person') {
+        return { ok: false, error: 'status: bilinmeyen framing değeri: ' + framing };
+      }
+      return { ok: true, msg: { type: 'status', framing: framing } };
+    }
+
     if (msg.type === 'sentence') {
       if (typeof msg.id !== 'string' || msg.id === '') {
         return { ok: false, error: 'sentence: id eksik' };

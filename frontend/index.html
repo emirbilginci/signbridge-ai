@@ -33,6 +33,9 @@
       </div>
       <p id="camera-error" class="error-text" role="alert" hidden></p>
 
+      <!-- Kadraj uyarısı: sunucu too_close / no_person gönderince görünür -->
+      <div id="framing-warning" class="framing-warning" hidden role="alert"></div>
+
       <ul class="status-list">
         <li id="camera-status" class="status" data-state="off">
           <span class="status-icon" aria-hidden="true">○</span>
@@ -73,7 +76,9 @@
         <div class="controls">
           <button id="speak-btn" class="btn" type="button" disabled>Tekrar oku</button>
           <button id="mute-btn" class="btn" type="button" aria-pressed="false">Ses: Açık</button>
+          <button id="sms-btn" class="btn btn-sms" type="button" disabled>📱 SMS Gönder</button>
         </div>
+        <p id="sms-status" class="muted" role="status" hidden></p>
         <p id="voice-note" class="muted" hidden></p>
 
         <div class="feedback" aria-labelledby="feedback-title">
