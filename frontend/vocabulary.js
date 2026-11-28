@@ -28,13 +28,11 @@
     // Afet
     ACIL: "Acil",
     DEPREM: "Deprem",
-    YANGIN: "Yangın",
     SEL: "Sel",
     TEHLIKE: "Tehlike",
     KAYIP: "Kayıp",
     GUVENLI: "Güvenli",
     CIKIS: "Çıkış",
-    ENKAZ: "Enkaz",
     ELEKTRIK: "Elektrik",
     ICERDE: "İçerde",
     YANICI: "Yanıcı",
@@ -54,12 +52,10 @@
     SOL: "Sol",
     KOL: "Kol",
     UYUSMAK: "Uyuşmak",
-    TIP: "Tip",
     YUMURTA: "Yumurta",
     // Ekipler / iletişim
     AMBULANS: "Ambulans",
     POLIS: "Polis",
-    ITFAIYE: "İtfaiye",
     // İhtiyaç
     SU: "Su",
     // Selamlama

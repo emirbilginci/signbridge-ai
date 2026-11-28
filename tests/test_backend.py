@@ -120,7 +120,7 @@ def test_sentence_fallback_shows_turkish_words():
 
 
 def test_tone_priority_and_turkish_lower():
-    assert tone_for(["NEREDE", "YANGIN"]) == "acil"
+    assert tone_for(["NEREDE", "ACIL"]) == "acil"
     assert tone_for(["SU"]) == "normal"
     assert tr_lower("İlaç") == "ilaç" and tr_lower("ISI") == "ısı"
 

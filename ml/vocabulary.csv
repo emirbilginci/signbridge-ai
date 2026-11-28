@@ -16,7 +16,6 @@ GITMEK,Gitmek,fiiller,normal,
 GELMEK,Gelmek,fiiller,normal,
 ACIL,Acil,afet,acil,evet
 DEPREM,Deprem,afet,acil,evet
-YANGIN,Yangın,afet,acil,
 SEL,Sel,afet,acil,
 TEHLIKE,Tehlike,afet,acil,
 KAYIP,Kayıp,afet,acil,
@@ -32,10 +31,8 @@ DOKTOR,Doktor,saglik,normal,
 HASTANE,Hastane,saglik,normal,evet
 AMBULANS,Ambulans,ekipler_iletisim,acil,
 POLIS,Polis,ekipler_iletisim,normal,
-ITFAIYE,İtfaiye,ekipler_iletisim,acil,
 SU,Su,ihtiyac,normal,evet
 IHTIYAC,İhtiyaç,fiiller,normal,
-ENKAZ,Enkaz,afet,acil,
 SEKER,Şeker,saglik,normal,
 INSULIN,İnsülin,saglik,acil,
 ALERJI,Alerji,saglik,acil,
@@ -45,7 +42,6 @@ SOL,Sol,saglik,normal,
 KOL,Kol,saglik,normal,
 UYUSMAK,Uyuşmak,saglik,normal,
 ICERDE,İçerde,afet,normal,
-TIP,Tip,saglik,normal,
 YUMURTA,Yumurta,saglik,normal,
 EVET,Evet,soru_yanit,normal,evet
 YANICI,Yanıcı,afet,acil,
