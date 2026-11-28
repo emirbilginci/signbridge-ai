@@ -120,6 +120,46 @@
     return { width: maxWidth, height: Math.round((videoHeight * maxWidth) / videoWidth) };
   }
 
+  // ---------------- Acil durum SMS'i ----------------
+  // Yalnızca bu işaret yapılınca acil kişilere SMS gider (ml/vocabulary.csv: ACIL).
+  const EMERGENCY_GLOSS = 'ACIL';
+
+  // Türkiye cep numarasını SMS servisinin beklediği biçime çevirir: 905XXXXXXXXX.
+  // "0532 123 45 67", "+90 532 123 45 67", "5321234567" kabul edilir.
+  // Cep numarası değilse (112 gibi kısa numaralar dahil) null döner.
+  function normalizePhone(input) {
+    let digits = String(input || '').replace(/\D/g, '');
+    if (digits.startsWith('0090')) digits = digits.slice(4);
+    else if (digits.startsWith('90') && digits.length === 12) digits = digits.slice(2);
+    else if (digits.startsWith('0')) digits = digits.slice(1);
+    return /^5\d{9}$/.test(digits) ? '90' + digits : null;
+  }
+
+  // Numarayı ekranda kısmen gizleyerek gösterir: 90532•••••67
+  function maskPhone(phone) {
+    const p = String(phone || '');
+    return p.length < 7 ? p : p.slice(0, 5) + '•••••' + p.slice(-2);
+  }
+
+  // Konum -> harita bağlantısı. Konum yoksa null.
+  function mapsLink(position) {
+    if (!position || typeof position.latitude !== 'number' || typeof position.longitude !== 'number') return null;
+    return 'https://maps.google.com/?q=' + position.latitude.toFixed(5) + ',' + position.longitude.toFixed(5);
+  }
+
+  // Acil SMS metni. Sunucu başına "[ACİL] ", sonuna " — SIGNBRIDGE AI" ekler.
+  // Konumun doğruluğu (± metre) da yazılır; tarayıcı konumu kaba olabilir.
+  function buildEmergencyText(position) {
+    const base = 'İşaret diliyle acil yardım çağrısı yapıldı.';
+    const link = mapsLink(position);
+    if (!link) return base + ' Konum paylaşılmadı.';
+    const accuracy =
+      typeof position.accuracy === 'number' && position.accuracy > 0
+        ? ' (yaklaşık ±' + Math.round(position.accuracy) + ' m)'
+        : '';
+    return base + ' Konum: ' + link + accuracy;
+  }
+
   // id -> ekranda gösterilecek Türkçe yazım (ISTEMEK -> İstemek).
   // Listede olmayan id gelirse id'nin kendisi gösterilir.
   function displayLabel(gloss, vocabulary) {
@@ -161,6 +201,11 @@
     toneSettings,
     parseMessage,
     IDLE_GLOSS,
+    EMERGENCY_GLOSS,
+    normalizePhone,
+    maskPhone,
+    mapsLink,
+    buildEmergencyText,
     addGloss,
     sequenceFromSentence,
     vocabularyFromList,

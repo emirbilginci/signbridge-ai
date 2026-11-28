@@ -14,6 +14,9 @@
     vocabularyUrl: 'http://localhost:8000/vocabulary',
     healthUrl: 'http://localhost:8000/health',
     smsUrl: 'http://localhost:8000/sms',
+    emergencyCountdownS: 5, // ACİL işaretinden sonra SMS'ten önce iptal için tanınan süre
+    emergencyCooldownMs: 60000, // SMS gittikten sonra bu süre boyunca yenisi gönderilmez
+    locationTimeoutMs: 8000,
     fps: 15,
     width: 640, // kameradan istenen boyut ve gönderilen karenin en büyük genişliği
     height: 480,
@@ -58,8 +61,18 @@
     historyEmpty: $('history-empty'),
     clearBtn: $('clear-btn'),
     framingWarning: $('framing-warning'),
-    smsBtn: $('sms-btn'),
-    smsStatus: $('sms-status'),
+    contactsForm: $('contacts-form'),
+    contact1: $('contact-1'),
+    contact2: $('contact-2'),
+    shareLocation: $('share-location'),
+    contactsStatus: $('contacts-status'),
+    emergencyPanel: $('emergency-panel'),
+    emergencyMessage: $('emergency-message'),
+    emergencyList: $('emergency-list'),
+    emergencyText: $('emergency-text'),
+    emergencyCancel: $('emergency-cancel'),
+    emergencyNow: $('emergency-now'),
+    emergencyClose: $('emergency-close'),
   };
 
   const EMPTY_SUBTITLE = 'Cümle tamamlanınca burada görünecek.';
@@ -375,6 +388,7 @@
     el.lastGloss.textContent = label(msg.gloss);
     el.lastConfidence.textContent = '(güven ' + L.formatConfidence(msg.confidence) + ')';
     renderSequence();
+    if (msg.gloss === L.EMERGENCY_GLOSS) startEmergency();
   }
 
   function onSentence(msg) {
@@ -430,11 +444,9 @@
       el.subtitle.textContent = EMPTY_SUBTITLE;
       el.toneBadge.hidden = true;
       el.speakBtn.disabled = true;
-      el.smsBtn.disabled = true;
       el.correctBtn.disabled = true;
       el.wrongBtn.disabled = true;
       el.feedbackStatus.textContent = '';
-      el.smsStatus.hidden = true;
       return;
     }
     const tone = L.toneSettings(s.tone);
@@ -444,11 +456,9 @@
     el.toneBadge.dataset.tone = s.tone;
     el.toneBadge.textContent = tone.icon + ' ' + tone.label;
     el.speakBtn.disabled = false;
-    el.smsBtn.disabled = false;
     el.correctBtn.disabled = s.feedback !== null;
     el.wrongBtn.disabled = s.feedback !== null;
     el.feedbackStatus.textContent = '';
-    el.smsStatus.hidden = true;
   }
 
   function feedbackLabel(feedback) {
@@ -559,25 +569,178 @@
   }
 
   // ------------------------------------------------------------------
-  // SMS gönderme
+  // Acil durum SMS'i
+  // Yalnızca ACİL işareti yapılınca çalışır: kayıtlı acil kişilere, istenirse
+  // konumla birlikte SMS gider. Yanlış tanımaya karşı önce geri sayım gösterilir;
+  // kullanıcı "İptal"e basabilir. 112'ye gerçek SMS GÖNDERİLMEZ (simülasyon).
   // ------------------------------------------------------------------
-  async function sendSms() {
-    const s = state.sentence;
-    if (!s) return;
-    if (MODE === 'mock') {
-      // Demo modundaki cümleler örnek veridir; gerçek bir numaraya SMS olarak gitmemeli.
-      el.smsStatus.textContent = 'Demo modu: SMS gönderilmez.';
-      el.smsStatus.hidden = false;
+  const CONTACTS_KEY = 'signbridge.contacts';
+  const emergency = { phase: 'idle', timer: null, secondsLeft: 0, position: null, lastSentAt: 0 };
+
+  function readContacts() {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(CONTACTS_KEY) || '{}');
+      return {
+        phones: Array.isArray(saved.phones) ? saved.phones.filter((p) => L.normalizePhone(p)) : [],
+        shareLocation: saved.shareLocation === true,
+      };
+    } catch (e) {
+      return { phones: [], shareLocation: false };
+    }
+  }
+
+  function loadContacts() {
+    const c = readContacts();
+    el.contact1.value = c.phones[0] || '';
+    el.contact2.value = c.phones[1] || '';
+    el.shareLocation.checked = c.shareLocation;
+    el.contactsStatus.textContent =
+      c.phones.length > 0 ? c.phones.length + ' kişi kayıtlı.' : 'Henüz kişi kaydedilmedi.';
+  }
+
+  function saveContacts() {
+    const phones = [];
+    let invalid = false;
+    [el.contact1, el.contact2].forEach((input) => {
+      const raw = input.value.trim();
+      const phone = L.normalizePhone(raw);
+      input.setAttribute('aria-invalid', String(raw !== '' && !phone));
+      if (raw !== '' && !phone) invalid = true;
+      if (phone && !phones.includes(phone)) phones.push(phone);
+    });
+    if (invalid) {
+      el.contactsStatus.textContent = 'Geçersiz numara. Cep telefonu yazın (ör. 0532 123 45 67).';
       return;
     }
-    el.smsBtn.disabled = true;
-    el.smsStatus.textContent = 'Gönderiliyor…';
-    el.smsStatus.hidden = false;
+    try {
+      window.localStorage.setItem(
+        CONTACTS_KEY,
+        JSON.stringify({ phones: phones, shareLocation: el.shareLocation.checked })
+      );
+    } catch (e) {
+      el.contactsStatus.textContent = 'Kaydedilemedi: tarayıcı depolamaya izin vermiyor.';
+      return;
+    }
+    el.contactsStatus.textContent =
+      phones.length > 0 ? 'Kaydedildi: ' + phones.length + ' kişi.' : 'Kaydedildi: kişi yok, SMS gönderilmez.';
+    // Konum izni şimdi sorulsun ki acil anında izin penceresi vakit kaybettirmesin.
+    if (el.shareLocation.checked) getPosition();
+  }
+
+  // Tarayıcıdan konumu ister. Alınamazsa null döner (izin yok, zaman aşımı, destek yok).
+  function getPosition() {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve(null);
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: CONFIG.locationTimeoutMs, maximumAge: 60000 }
+      );
+    });
+  }
+
+  function emergencyRow(name, stateName, stateText) {
+    const li = document.createElement('li');
+    li.dataset.state = stateName;
+    const who = document.createElement('span');
+    who.textContent = name;
+    const what = document.createElement('span');
+    what.className = 'state';
+    what.textContent = stateText;
+    li.appendChild(who);
+    li.appendChild(what);
+    return li;
+  }
+
+  function showEmergency(message, rows, text, buttons) {
+    el.emergencyPanel.hidden = false;
+    el.emergencyMessage.textContent = message;
+    el.emergencyList.textContent = '';
+    rows.forEach((row) => el.emergencyList.appendChild(row));
+    el.emergencyText.textContent = text || '';
+    el.emergencyCancel.hidden = buttons !== 'countdown';
+    el.emergencyNow.hidden = buttons !== 'countdown';
+    el.emergencyClose.hidden = buttons !== 'close';
+  }
+
+  function simulatedRow() {
+    return emergencyRow('112 Acil Çağrı', 'simulated', 'simülasyon — gerçek SMS gönderilmedi');
+  }
+
+  // ACİL işareti tanındı: gönderilebilir mi diye bak, uygunsa geri sayımı başlat.
+  function startEmergency() {
+    if (emergency.phase !== 'idle') return; // zaten sayıyor ya da gönderiyor
+    if (MODE === 'mock') {
+      showEmergency('Demo modu: SMS gönderilmez.', [], 'Bu cümleler örnek veridir.', 'close');
+      return;
+    }
+    if (state.stub) {
+      showEmergency(
+        'Sahte tahmin modu: SMS gönderilmez.',
+        [],
+        'Model yüklü değil; bu ACİL işareti gerçek tanıma değildir.',
+        'close'
+      );
+      return;
+    }
+    if (Date.now() - emergency.lastSentAt < CONFIG.emergencyCooldownMs) {
+      showEmergency('Acil SMS az önce gönderildi.', [], 'Bir dakika içinde yeniden gönderilmez.', 'close');
+      return;
+    }
+    const contacts = readContacts();
+    if (contacts.phones.length === 0) {
+      showEmergency(
+        'ACİL işareti algılandı ama kayıtlı acil kişi yok.',
+        [],
+        'Soldaki "Acil durum kişileri" bölümüne numara ekleyin.',
+        'close'
+      );
+      return;
+    }
+
+    emergency.phase = 'countdown';
+    emergency.secondsLeft = CONFIG.emergencyCountdownS;
+    emergency.position = null;
+    // Konum geri sayım sırasında alınır ki gönderim gecikmesin.
+    if (contacts.shareLocation) {
+      getPosition().then((pos) => {
+        emergency.position = pos;
+      });
+    }
+    renderCountdown(contacts);
+    emergency.timer = setInterval(() => {
+      emergency.secondsLeft -= 1;
+      if (emergency.secondsLeft <= 0) sendEmergency();
+      else renderCountdown(contacts);
+    }, 1000);
+  }
+
+  function renderCountdown(contacts) {
+    const rows = contacts.phones.map((p) => emergencyRow(L.maskPhone(p), 'waiting', 'bekliyor'));
+    rows.push(emergencyRow('112 Acil Çağrı', 'simulated', 'simülasyon'));
+    showEmergency(
+      'ACİL işareti algılandı. ' + emergency.secondsLeft + ' sn içinde SMS gönderilecek.',
+      rows,
+      contacts.shareLocation ? 'Konum eklenecek.' : 'Konum eklenmeyecek.',
+      'countdown'
+    );
+  }
+
+  function cancelEmergency() {
+    if (emergency.phase !== 'countdown') return;
+    clearInterval(emergency.timer);
+    emergency.phase = 'idle';
+    showEmergency('SMS iptal edildi.', [], '', 'close');
+  }
+
+  // Tek bir numaraya SMS yollar. Dönüş: { ok: true } ya da { ok: false, reason }
+  async function postSms(to, text) {
     try {
       const response = await fetch(CONFIG.smsUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: s.text, tone: s.tone }),
+        body: JSON.stringify({ text: text, tone: 'acil', to: to }),
       });
       if (!response.ok) {
         // Sunucu nedeni "detail" alanında yazar (ör. SMS servisi yapılandırılmamış).
@@ -588,18 +751,44 @@
         } catch (e) {
           /* gövde JSON değilse durum kodu yeter */
         }
-        throw new Error(reason);
+        return { ok: false, reason: reason };
       }
       const data = await response.json();
-      if (data.ok) {
-        el.smsStatus.textContent = 'SMS gönderildi: ' + (data.to || '');
-      } else {
-        throw new Error(data.detail || 'bilinmeyen hata');
-      }
+      return data && data.ok ? { ok: true } : { ok: false, reason: 'sunucu onaylamadı' };
     } catch (err) {
-      el.smsStatus.textContent = 'SMS gönderilemedi: ' + err.message;
-      el.smsBtn.disabled = false;
+      return { ok: false, reason: 'sunucuya ulaşılamadı' };
     }
+  }
+
+  async function sendEmergency() {
+    if (emergency.phase !== 'countdown') return;
+    clearInterval(emergency.timer);
+    emergency.phase = 'sending';
+    const contacts = readContacts();
+    const text = L.buildEmergencyText(contacts.shareLocation ? emergency.position : null);
+
+    const rows = contacts.phones.map((p) => emergencyRow(L.maskPhone(p), 'waiting', 'gönderiliyor…'));
+    showEmergency('SMS gönderiliyor…', rows.concat([simulatedRow()]), 'Mesaj: [ACİL] ' + text, 'none');
+
+    const results = await Promise.all(contacts.phones.map((p) => postSms(p, text)));
+    const sent = results.filter((r) => r.ok).length;
+    const resultRows = contacts.phones.map((p, i) =>
+      results[i].ok
+        ? emergencyRow(L.maskPhone(p), 'sent', '✓ gönderildi')
+        : emergencyRow(L.maskPhone(p), 'failed', '✗ gönderilemedi: ' + results[i].reason)
+    );
+    if (sent > 0) emergency.lastSentAt = Date.now();
+    emergency.phase = 'idle';
+    showEmergency(
+      sent === contacts.phones.length
+        ? 'Acil SMS gönderildi.'
+        : sent > 0
+          ? 'Acil SMS kısmen gönderildi.'
+          : 'Acil SMS gönderilemedi.',
+      resultRows.concat([simulatedRow()]),
+      'Mesaj: [ACİL] ' + text,
+      'close'
+    );
   }
 
   // ------------------------------------------------------------------
@@ -635,8 +824,17 @@
     el.correctionInput.select();
   });
 
-  el.smsBtn.addEventListener('click', sendSms);
   el.correctionCancel.addEventListener('click', closeCorrectionForm);
+
+  el.contactsForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveContacts();
+  });
+  el.emergencyCancel.addEventListener('click', cancelEmergency);
+  el.emergencyNow.addEventListener('click', sendEmergency);
+  el.emergencyClose.addEventListener('click', () => {
+    el.emergencyPanel.hidden = true;
+  });
 
   el.correctionForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -663,6 +861,7 @@
   // Başlangıç
   // ------------------------------------------------------------------
   showModeBanner();
+  loadContacts();
   renderSequence();
   renderSentence();
   renderHistory();

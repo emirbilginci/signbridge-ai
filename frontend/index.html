@@ -53,10 +53,41 @@
           <span class="status-text" id="frame-count">0</span>
         </li>
       </ul>
+
+      <!-- Acil durum kişileri: ACİL işareti yapılınca bu numaralara SMS gider -->
+      <form id="contacts-form" class="contacts" aria-labelledby="contacts-title">
+        <h3 id="contacts-title">Acil durum kişileri</h3>
+        <p class="muted">Yalnızca <strong>ACİL</strong> işareti yapılınca bu numaralara SMS gider. Numaralar bu tarayıcıda saklanır.</p>
+        <label for="contact-1">1. kişi (cep telefonu)</label>
+        <input id="contact-1" type="tel" inputmode="tel" autocomplete="off" placeholder="05XX XXX XX XX">
+        <label for="contact-2">2. kişi (cep telefonu)</label>
+        <input id="contact-2" type="tel" inputmode="tel" autocomplete="off" placeholder="05XX XXX XX XX">
+        <label class="check">
+          <input id="share-location" type="checkbox"> Konumumu SMS'e ekle
+        </label>
+        <div class="controls">
+          <button class="btn btn-small" type="submit">Kaydet</button>
+        </div>
+        <p id="contacts-status" class="muted" role="status"></p>
+        <p class="muted">112: bu prototipte <strong>simülasyon</strong>dur, gerçek SMS gönderilmez.</p>
+      </form>
     </section>
 
     <!-- SAĞ: çeviri -->
     <div class="right-column">
+      <!-- ACİL işareti algılanınca görünür: geri sayım, iptal, gönderim sonucu -->
+      <section id="emergency-panel" class="panel emergency-panel" role="alert" aria-labelledby="emergency-title" hidden>
+        <h2 id="emergency-title">⚠ Acil durum SMS'i</h2>
+        <p id="emergency-message" class="emergency-message"></p>
+        <ul id="emergency-list" class="emergency-list"></ul>
+        <p id="emergency-text" class="muted"></p>
+        <div class="controls">
+          <button id="emergency-cancel" class="btn btn-bad" type="button">İptal</button>
+          <button id="emergency-now" class="btn btn-primary" type="button">Hemen gönder</button>
+          <button id="emergency-close" class="btn btn-small" type="button" hidden>Kapat</button>
+        </div>
+      </section>
+
       <section class="panel" aria-labelledby="signs-title">
         <div class="panel-head">
           <h2 id="signs-title">Tanınan işaretler</h2>
@@ -76,9 +107,7 @@
         <div class="controls">
           <button id="speak-btn" class="btn" type="button" disabled>Tekrar oku</button>
           <button id="mute-btn" class="btn" type="button" aria-pressed="false">Ses: Açık</button>
-          <button id="sms-btn" class="btn btn-sms" type="button" disabled>📱 SMS Gönder</button>
         </div>
-        <p id="sms-status" class="muted" role="status" hidden></p>
         <p id="voice-note" class="muted" hidden></p>
 
         <div class="feedback" aria-labelledby="feedback-title">

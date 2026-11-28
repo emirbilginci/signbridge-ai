@@ -74,6 +74,20 @@ de güncellenmeli. Testler iki dosya farklıysa hata verir.
 
 Sözleşmeye uymayan mesajlar ekrana yansıtılmaz, tarayıcı konsoluna uyarı yazılır.
 
+## Acil durum SMS'i
+
+- SMS **yalnızca ACİL işareti** tanınınca gider; elle gönderme düğmesi yoktur.
+- Alıcılar: sol alttaki "Acil durum kişileri" bölümüne yazılan en çok iki cep
+  numarası. Numaralar yalnızca bu tarayıcıda saklanır (localStorage).
+- "Konumumu SMS'e ekle" işaretliyse mesaja harita bağlantısı ve yaklaşık
+  doğruluk (± metre) eklenir. Tarayıcı konumu, özellikle bilgisayarda, kaba olabilir.
+- Yanlış tanımaya karşı 5 saniyelik geri sayım gösterilir; "İptal" ile durdurulur.
+  SMS gittikten sonra bir dakika boyunca yenisi gönderilmez.
+- **112'ye gerçek SMS gönderilmez.** Ekrandaki "112" satırı simülasyondur.
+- Demo modunda ve sahte tahmin modunda SMS gönderilmez.
+- Gönderim sunucudaki `POST /sms` üzerinden yapılır; SMS servisi bilgileri
+  sunucunun ortam değişkenlerindedir, arayüzde bulunmaz.
+
 ## Testler
 
 ```powershell

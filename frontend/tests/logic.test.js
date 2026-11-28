@@ -189,3 +189,26 @@ test('sahte sunucu: kare gelmeden mesaj üretmez, gelince sırayla üretir', asy
   await new Promise((r) => setTimeout(r, 100));
   assert.strictEqual(messages.length, countAfterClose, 'kapandıktan sonra mesaj gelmemeli');
 });
+
+test('telefon numarası SMS servisinin biçimine çevrilir', () => {
+  assert.strictEqual(L.normalizePhone('0532 123 45 67'), '905321234567');
+  assert.strictEqual(L.normalizePhone('+90 (532) 123-45-67'), '905321234567');
+  assert.strictEqual(L.normalizePhone('5321234567'), '905321234567');
+  assert.strictEqual(L.normalizePhone('00905321234567'), '905321234567');
+  assert.strictEqual(L.normalizePhone('112'), null, '112 gibi kısa numaralara SMS gönderilmez');
+  assert.strictEqual(L.normalizePhone('0212 123 45 67'), null, 'sabit hat kabul edilmez');
+  assert.strictEqual(L.normalizePhone(''), null);
+  assert.strictEqual(L.maskPhone('905321234567'), '90532•••••67');
+});
+
+test('acil SMS metni konumu ve doğruluğunu içerir', () => {
+  assert.strictEqual(L.EMERGENCY_GLOSS, 'ACIL');
+  assert.ok('ACIL' in VOCABULARY, 'ACIL kelime listesinde olmalı');
+  const text = L.buildEmergencyText({ latitude: 41.012345, longitude: 28.976543, accuracy: 34.6 });
+  assert.strictEqual(
+    text,
+    'İşaret diliyle acil yardım çağrısı yapıldı. Konum: https://maps.google.com/?q=41.01235,28.97654 (yaklaşık ±35 m)'
+  );
+  assert.strictEqual(L.buildEmergencyText(null), 'İşaret diliyle acil yardım çağrısı yapıldı. Konum paylaşılmadı.');
+  assert.strictEqual(L.mapsLink({ latitude: 'x' }), null);
+});
