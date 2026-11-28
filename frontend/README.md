@@ -85,4 +85,7 @@ node --test tests/logic.test.js
 - Sesli okuma tarayıcının ses motoruna bağlıdır. Bilgisayarda Türkçe ses yoksa
   sayfa uyarı gösterir (Windows: Ayarlar → Saat ve dil → Konuşma → ses ekle).
 - Ton farkı yalnızca hız ve perde ayarıyla verilir; fark belirgin ama sınırlıdır.
-- Canlı mod henüz gerçek backend'le denenmedi.
+- Canlı mod, sahte tahmin modundaki backend'le denendi: bağlanma, sahte tahmin
+  uyarısı, kare gönderimi, kelime listesinin alınması ve sunucu kapanıp açılınca
+  yeniden bağlanma çalıştı. Gerçek kamerayla işaret yapılarak ve eğitilmiş modelle
+  henüz denenmedi.

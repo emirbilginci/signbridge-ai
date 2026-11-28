@@ -12,6 +12,7 @@
     wsUrl: 'ws://localhost:8000/ws',
     feedbackUrl: 'http://localhost:8000/feedback',
     vocabularyUrl: 'http://localhost:8000/vocabulary',
+    healthUrl: 'http://localhost:8000/health',
     fps: 15,
     width: 640, // kameradan istenen boyut ve gönderilen karenin en büyük genişliği
     height: 480,
@@ -107,6 +108,21 @@
     showModeBanner();
   }
 
+  // Canlı modda bağlanır bağlanmaz sunucuya sorar: model gerçek mi, sahte mi?
+  // Böylece uyarı ilk tahmini beklemeden görünür. Sorulamazsa bir şey değişmez;
+  // gelen mesajlardaki "stub" alanı yine denetlenir.
+  async function checkHealth() {
+    if (MODE !== 'live') return;
+    try {
+      const response = await fetch(CONFIG.healthUrl);
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const health = await response.json();
+      setStub(Boolean(health && health.stub === true));
+    } catch (err) {
+      console.warn('Sunucu durumu (/health) alınamadı:', err.message);
+    }
+  }
+
   // Canlı modda kelime listesini sunucudan alır. Alınamazsa yerel kopya kalır
   // ve bir sonraki bağlantıda yeniden denenir.
   async function loadVocabulary() {
@@ -150,6 +166,16 @@
   async function startCamera() {
     el.cameraError.hidden = true;
     setStatus(el.cameraStatus, 'wait', 'İzin bekleniyor…');
+    // İzin beklenirken düğmeye tekrar basılırsa kamera iki kez açılmasın.
+    el.cameraBtn.disabled = true;
+    try {
+      await openCamera();
+    } finally {
+      el.cameraBtn.disabled = false;
+    }
+  }
+
+  async function openCamera() {
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('mediaDevices yok');
@@ -166,11 +192,11 @@
     }
 
     el.video.srcObject = state.stream;
-    try {
-      await el.video.play();
-    } catch (e) {
+    // play() beklenmez: kamera ilk kareyi geç verirse düğme kilitli kalmasın.
+    // Kare hazır olana kadar sendFrame zaten göndermez (readyState denetimi).
+    el.video.play().catch(() => {
       /* autoplay engellenirse video yine de srcObject ile gösterilir */
-    }
+    });
 
     state.cameraOn = true;
     el.videoFrame.dataset.on = 'true';
@@ -251,6 +277,7 @@
     s.onopen = () => {
       if (state.socket !== s) return;
       setStatus(el.connStatus, 'on', MODE === 'mock' ? 'Demo sunucusu (sahte veri)' : 'Bağlı');
+      checkHealth();
       loadVocabulary();
     };
     s.onmessage = (event) => {
