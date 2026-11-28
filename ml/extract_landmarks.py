@@ -3,7 +3,8 @@
 Ne yapar
 --------
 1. data/raw/takim/ ve data/raw/sozluk/ altındaki videoları okur.
-2. Her karede MediaPipe Holistic ile poz, iki el ve yüz noktalarını bulur.
+2. Her karede MediaPipe Holistic ile poz, iki el ve yüz noktalarını bulur
+   (ortak kod: ml/landmarks.py).
 3. Videoyu, ellerin aşağıda durduğu anlara göre tekrarlara ayırır.
 4. Her tekrarı data/landmarks/<ISARET>/<kisi>_<no>.npz olarak kaydeder.
 
@@ -12,6 +13,7 @@ Dosya adı kuralı
   data/raw/takim/YARDIM_ayse.mp4   -> işaret: YARDIM, kişi: ayse
   data/raw/sozluk/YARDIM.mp4       -> işaret: YARDIM, kişi: sozluk
   data/raw/takim/BOS_ayse.mp4      -> "işaret yok" sınıfı; 2 saniyelik parçalara bölünür
+İşaret adı ml/vocabulary.csv içindeki id sütunuyla aynı olmalıdır.
 
 Çalıştırma (proje kök klasöründen)
 ----------------------------------
@@ -39,32 +41,17 @@ import sys
 from pathlib import Path
 
 import cv2
-import mediapipe as mp
 import numpy as np
-from mediapipe.tasks.python import vision
-from mediapipe.tasks.python.core.base_options import BaseOptions
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))  # "python ml/extract_landmarks.py" ile de çalışsın
+
+from ml.landmarks import MODEL_PATH, HolisticExtractor, hands_active  # noqa: E402
+
 RAW_DIRS = {"takim": ROOT / "data" / "raw" / "takim", "sozluk": ROOT / "data" / "raw" / "sozluk"}
 OUT_DIR = ROOT / "data" / "landmarks"
-MODEL_PATH = ROOT / "models" / "holistic_landmarker.task"
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".avi", ".webm", ".mkv"}
-
-N_POSE, N_HAND, N_FACE = 33, 21, 478
 BOS_LABEL = "BOS"  # "işaret yok" sınıfının etiketi
-
-# Poz noktalarının MediaPipe'taki sıra numaraları
-L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP = 11, 12, 15, 16, 23, 24
-
-
-def to_array(landmarks, n: int, dims: int) -> np.ndarray:
-    """MediaPipe nokta listesini (n, dims) boyutlu diziye çevirir; liste boşsa sıfır döner."""
-    out = np.zeros((n, dims), dtype=np.float32)
-    for i, lm in enumerate(landmarks[:n]):
-        out[i, 0], out[i, 1], out[i, 2] = lm.x, lm.y, lm.z
-        if dims == 4:
-            out[i, 3] = lm.visibility if lm.visibility is not None else 0.0
-    return out
 
 
 def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float, tuple[int, int]]:
@@ -74,13 +61,9 @@ def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float, tuple[int, 
         raise RuntimeError(f"Video açılamadı: {path}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
 
-    options = vision.HolisticLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=str(MODEL_PATH)),
-        running_mode=vision.RunningMode.VIDEO,
-    )
-    pose, lh, rh, face = [], [], [], []
+    frames: list[dict[str, np.ndarray]] = []
     size = (0, 0)
-    with vision.HolisticLandmarker.create_from_options(options) as holistic:
+    with HolisticExtractor() as extractor:
         i = 0
         while True:
             ok, frame = cap.read()
@@ -88,35 +71,13 @@ def extract_video(path: Path) -> tuple[dict[str, np.ndarray], float, tuple[int, 
                 break
             size = (frame.shape[1], frame.shape[0])
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-            res = holistic.detect_for_video(image, int(i * 1000 / fps))
-            pose.append(to_array(res.pose_landmarks, N_POSE, 4))
-            lh.append(to_array(res.left_hand_landmarks, N_HAND, 3))
-            rh.append(to_array(res.right_hand_landmarks, N_HAND, 3))
-            face.append(to_array(res.face_landmarks, N_FACE, 3))
+            frames.append(extractor.process(rgb, int(i * 1000 / fps)))
             i += 1
     cap.release()
-    if not pose:
+    if not frames:
         raise RuntimeError(f"Videodan kare okunamadı: {path}")
-    return {"pose": np.stack(pose), "lh": np.stack(lh), "rh": np.stack(rh), "face": np.stack(face)}, fps, size
-
-
-def active_mask(pose: np.ndarray, rest_level: float) -> np.ndarray:
-    """Her kare için: ellerden en az biri yukarıda mı (işaret yapılıyor mu)?
-
-    Omuz-kalça arası "gövde boyu" kabul edilir. Bilek, omuzdan aşağı doğru
-    gövde boyunun rest_level katından daha aşağıdaysa el "dinlenmede" sayılır.
-    Kalça kadrajda değilse gövde boyu omuz genişliğinden tahmin edilir.
-    """
-    shoulder_y = (pose[:, L_SHOULDER, 1] + pose[:, R_SHOULDER, 1]) / 2
-    shoulder_w = np.abs(pose[:, L_SHOULDER, 0] - pose[:, R_SHOULDER, 0])
-    hip_y = (pose[:, L_HIP, 1] + pose[:, R_HIP, 1]) / 2
-    hip_vis = np.minimum(pose[:, L_HIP, 3], pose[:, R_HIP, 3])
-    torso = np.where(hip_vis > 0.5, hip_y - shoulder_y, 1.5 * shoulder_w)
-    threshold_y = shoulder_y + rest_level * torso  # y aşağı doğru büyür
-    has_pose = pose[:, L_SHOULDER, 3] > 0
-    up = (pose[:, L_WRIST, 1] < threshold_y) | (pose[:, R_WRIST, 1] < threshold_y)
-    return up & has_pose
+    data = {name: np.stack([f[name] for f in frames]) for name in ("pose", "lh", "rh", "face")}
+    return data, fps, size
 
 
 def find_segments(active: np.ndarray, fps: float, min_gap: float, min_len: float, pad: float) -> list[tuple[int, int]]:
@@ -170,14 +131,19 @@ def process(path: Path, source: str, args) -> None:
     if label == BOS_LABEL:
         segments = fixed_windows(n, fps, 2.0)
     else:
-        active = active_mask(data["pose"], args.rest_level)
+        active = hands_active(data["pose"], args.rest_level)
         segments = find_segments(active, fps, args.min_gap, args.min_len, args.pad)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob(f"{person}_*.npz"):
         old.unlink()
     for k, (s, e) in enumerate(segments, 1):
-        np.savez_compressed(out_dir / f"{person}_{k:02d}.npz", fps=np.float32(fps), size=np.array(size, dtype=np.int32), **{name: arr[s:e] for name, arr in data.items()})
+        np.savez_compressed(
+            out_dir / f"{person}_{k:02d}.npz",
+            fps=np.float32(fps),
+            size=np.array(size, dtype=np.int32),
+            **{name: arr[s:e] for name, arr in data.items()},
+        )
 
     hand_seen = ((data["lh"].any(axis=(1, 2))) | (data["rh"].any(axis=(1, 2)))).mean()
     lengths = ", ".join(f"{(e - s) / fps:.1f}" for s, e in segments[:8])

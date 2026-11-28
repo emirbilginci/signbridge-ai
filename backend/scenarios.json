@@ -1,0 +1,11 @@
+{
+  "_not": "İşaret sıraları TİD bilen ekip üyesi tarafından HENÜZ DOĞRULANMADI. Buradaki diziler yer tutucudur; doğrulanınca güncellenecek. Bir dizi tabloda yoksa cümle kurulmaz, işaretlerin Türkçe yazımı yan yana gösterilir.",
+  "scenarios": [
+    {"glosses": ["ACIL", "YARDIM", "ISTEMEK"], "text": "Acil yardım istiyorum."},
+    {"glosses": ["YARDIM", "ISTEMEK"], "text": "Yardım istiyorum."},
+    {"glosses": ["DEPREM", "BEN", "YARALI"], "text": "Deprem oldu, yaralıyım."},
+    {"glosses": ["AILE", "NEREDE"], "text": "Ailem nerede?"},
+    {"glosses": ["SU", "ISTEMEK"], "text": "Su istiyorum."},
+    {"glosses": ["HASTANE", "NEREDE"], "text": "Hastane nerede?"}
+  ]
+}

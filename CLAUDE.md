@@ -43,13 +43,25 @@ WebSocket `ws://localhost:8000/ws`
   Eller yaklaşık 2 sn dinlenince gönderilir. Arayüz ekrandaki diziyi `glosses`
   ile değiştirir; sonraki `prediction` yeni bir dizi başlatır.
 
+Sahte tahmin modu: model eğitilene kadar `prediction` ve `sentence`
+mesajlarında `"stub": true` bulunur; bu tahminler gerçek tanıma değildir.
+Arayüz bu durumda ekranda "sahte tahmin modu" uyarısı gösterir.
+
 HTTP
+- `GET /health` → `{"ok": true, "model": "stub", "stub": true}`
 - `POST /feedback` gövde `{"id": "...", "correct": true}` ya da
   `{"id": "...", "correct": false, "corrected_text": "..."}`. `corrected_text`
   isteğe bağlı; boş metin "yok" sayılır. Yanıt `{"ok": true}`.
 - `GET /vocabulary` → `[{"id": "AGRI", "turkce": "Ağrı", "ton": "normal"}, ...]`
   Kaynağı `ml/vocabulary.csv`. Arayüz eşlemeyi buradan alır; kendi kopyası
   yalnızca demo modu içindir.
+
+## Çalıştırma
+- Sunucu: `uvicorn backend.main:app --port 8000` (kök klasörden)
+- Testler: `pytest -q`
+- Landmark çıkarımı: `python ml/extract_landmarks.py`
+- `ml/landmarks.py` hem video işleme hem canlı sunucu tarafından kullanılır;
+  değiştirince ikisini de dene.
 
 ## Ortam
 Python 3.11, conda ortamı `signbridge`. MediaPipe 1.2.3: eski `mp.solutions`

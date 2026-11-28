@@ -4,8 +4,9 @@ Türk İşaret Dili (TİD) işaretlerini kameradan tanıyıp Türkçe cümleye �
 altyazı ve sesle veren bir prototip. IZUVERSE Hackathon 2026 kapsamında
 geliştirilmektedir. Kullanım senaryosu: afet ve kriz anında erişilebilir iletişim.
 
-> **Durum:** Geliştirme aşamasında. Şu an yalnızca veri hazırlama aracı çalışıyor;
-> tanıma modeli, backend ve arayüz henüz yazılmadı.
+> **Durum:** Geliştirme aşamasında. Veri hazırlama aracı ve sunucu iskeleti
+> çalışıyor. Tanıma modeli henüz eğitilmedi: sunucu şu an **sahte tahmin**
+> üretir (mesajlarda `"stub": true`). Arayüz geliştiriliyor.
 
 ## Kapsam
 
@@ -19,6 +20,7 @@ yapmaz; bu, uzun vadeli hedeftir.
 |---|---|
 | `ml/` | Landmark çıkarımı, veri çoğaltma, model eğitimi ve ölçüm |
 | `backend/` | FastAPI sunucusu, cümle katmanı, geri bildirim kayıtları |
+| `tests/` | Backend testleri |
 | `frontend/` | Kamera arayüzü, altyazı, sesli okuma |
 | `data/` | Videolar ve landmark dosyaları (depoya gönderilmez) |
 | `docs/` | Sunum ve belgeler |
@@ -31,6 +33,33 @@ conda activate signbridge
 pip install -r requirements.txt
 bash scripts/download_models.sh
 ```
+
+Windows'ta son satır yerine: `.\scripts\download_models.ps1`
+
+## Sunucuyu çalıştırma
+
+Proje kök klasöründe:
+
+```bash
+uvicorn backend.main:app --port 8000
+```
+
+Kontrol için tarayıcıda `http://localhost:8000/health` adresini açın.
+`"stub": true` görüyorsanız sunucu sahte tahmin modundadır: eller kalkıp
+indiğinde gerçekten bir işaret algılar, ama hangi işaret olduğunu bilmez ve
+örnek cümlelerin işaretlerini sırayla gönderir. Model eğitilince bu kısım
+gerçek tahminle değişecek.
+
+Sunucu, kullanıcının her işaretten sonra ellerini kısa süre indirdiğini
+varsayar. Eller yaklaşık 2 saniye aşağıda kalınca cümle tamamlanır.
+
+## Testler
+
+```bash
+pytest -q
+```
+
+Testler kamera gerektirmez.
 
 ## Veri hazırlama
 
